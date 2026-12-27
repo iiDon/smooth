@@ -568,6 +568,9 @@ impl Config {
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
         }
+        for pins in [&mut self.bar.pins, &mut self.bar.start_pins].into_iter().flatten() {
+            pins.retain(|p| crate::tasks::has_name(p));
+        }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
@@ -695,6 +698,11 @@ mod tests {
         assert_eq!(b.tray_order, keys("dbcax"));
         b.move_tray(&keys("dbca"), "?", "b");
         assert_eq!(b.tray_order, keys("dbcax"));
+    }
+    #[test]
+    fn a_pin_without_a_name_is_dropped() {
+        let c = Config::parse("[bar]\npins = [\"a\", \"\", \"window:12\", \"b\"]\nstart_pins = [\"\"]");
+        assert_eq!((c.bar.pins.unwrap(), c.bar.start_pins.unwrap()), (vec!["a".to_string(), "b".into()], vec![]));
     }
     #[test]
     fn the_system_button_is_always_there() {

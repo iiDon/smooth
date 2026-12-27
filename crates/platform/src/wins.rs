@@ -147,7 +147,12 @@ impl Lister {
                 if t.is_empty() {
                     return None;
                 }
-                let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
+                // A program that is only just starting may not say yet who it is, so a blank is asked about again.
+                let o = match owners.get(&id(h)).filter(|o| !(o.aumid.is_empty() && o.exe.is_empty())) {
+                    Some(o) => o.clone(),
+                    None => owner_of(h),
+                };
+                owners.insert(id(h), o.clone());
                 let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize };
                 Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor })
             })

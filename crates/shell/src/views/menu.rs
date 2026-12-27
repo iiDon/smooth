@@ -37,7 +37,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
             let open = windows > 0;
-            let game = id.starts_with("steam:");
+            let named = smooth_core::tasks::has_name(id);
+            let game = id.starts_with("steam:") || !named;
             let mut v = vec![];
             if open && !game {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
@@ -52,10 +53,16 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 // The way to them without a mouse to hover with.
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
-            v.push(None);
-            v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
-            v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
-            v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
+            if named {
+                v.push(None);
+                v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+                v.push(if st.cfg.bar.icons.contains_key(id) {
+                    i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone()))
+                } else {
+                    i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone()))
+                });
+                v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
+            }
             if open {
                 v.push(None);
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));

@@ -3,6 +3,13 @@
 /// The app that is also the desktop.
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
 
+/// What a window goes by whose program does not say who it is, with the number of its process behind it. It is something to
+/// click on while it is open, but nothing to start or to pin.
+pub const NAMELESS: &str = "window:";
+pub fn has_name(id: &str) -> bool {
+    !id.is_empty() && !id.starts_with(NAMELESS)
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Task {
     pub id: String,

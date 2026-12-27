@@ -354,6 +354,10 @@ fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
 }
 
 pub fn launch(id: &str, admin: bool) -> bool {
+    // Without a name Windows would open the folder of all apps.
+    if !smooth_core::tasks::has_name(id) {
+        return false;
+    }
     if id.starts_with("steam:") {
         return crate::util::open(id);
     }

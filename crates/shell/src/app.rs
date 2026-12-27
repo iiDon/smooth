@@ -1468,12 +1468,15 @@ impl App {
             let script = || smooth_core::tasks::scripted(&w.exe, &named).map(|i| named[i].0.to_string());
             let id = own.or_else(app).or_else(script).unwrap_or_else(|| {
                 // A pinned program that is not in the app list goes by its path.
-                if !w.exe.is_empty() {
-                    w.exe.clone()
-                } else {
-                    w.aumid.clone()
+                match (w.exe.as_str(), w.aumid.as_str()) {
+                    ("", "") => format!("{}{}", smooth_core::tasks::NAMELESS, w.pid),
+                    ("", a) => a.into(),
+                    (e, _) => e.into(),
                 }
             });
+            if !smooth_core::tasks::has_name(&id) {
+                st.names.insert(id.clone(), w.title.clone());
+            }
             owner.insert(w.hwnd, id);
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();

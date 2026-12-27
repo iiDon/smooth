@@ -35,7 +35,7 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
         return image::load(key, 96).ok();
     }
     // Without an icon in the program Windows would only give a blank one.
-    let blank = || if ext == "exe" { !apps::has_icon(key) } else { !key.contains([':', '!']) && !apps::draws(key) };
+    let blank = || !smooth_core::tasks::has_name(key) || if ext == "exe" { !apps::has_icon(key) } else { !key.contains([':', '!']) && !apps::draws(key) };
     let own = window.filter(|_| blank()).and_then(wins::icon);
     own.or_else(|| apps::icon(key, SIZE.load(Relaxed))).or_else(|| apps::sender_icon(key))
 }
