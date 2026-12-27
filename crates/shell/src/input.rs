@@ -1303,7 +1303,12 @@ impl App {
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",
-            VK_E => "explorer.exe",
+            VK_E => {
+                self.close(false);
+                return util::thread("files", || {
+                    util::run(&util::file_manager(), "", false);
+                });
+            }
             VK_R => {
                 self.close(false);
                 return util::thread("run", || {

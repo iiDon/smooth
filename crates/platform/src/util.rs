@@ -258,8 +258,32 @@ pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
 /// Show a file selected in its folder.
+/// The program in a command line, if it is a file manager known to take `/select,` the way Explorer does.
+fn takes_select(command: &str) -> Option<&str> {
+    let c = command.trim();
+    let exe = match c.strip_prefix('"') {
+        Some(rest) => rest.split('"').next()?,
+        None => c.split(' ').next()?,
+    };
+    exe.rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case("rustyfiles.exe")).then_some(exe)
+}
+/// Who shows folders. Asked by its name, Explorer opens a window of its own first, also when another program has taken its
+/// place and catches that window a moment later.
+pub fn file_manager() -> String {
+    let command = reg_text(HKEY_CURRENT_USER, r"Software\Classes\Folder\shell\open\command", "").unwrap_or_default();
+    takes_select(&command).filter(|e| std::path::Path::new(e).is_file()).unwrap_or("explorer.exe").into()
+}
+/// Show a file in its folder.
 pub fn reveal(path: &str) {
-    run("explorer.exe", &format!("/select,\"{path}\""), false);
+    run(&file_manager(), &format!("/select,\"{path}\""), false);
+}
+#[test]
+fn only_a_known_file_manager_is_asked_to_select() {
+    assert_eq!(takes_select(r#""C:\A b\current\rustyfiles.exe" "%1""#), Some(r"C:\A b\current\rustyfiles.exe"));
+    assert_eq!(takes_select(r"C:\rf\RustyFiles.exe %1"), Some(r"C:\rf\RustyFiles.exe"));
+    for other in ["", r#""C:\Other\files.exe" "%1""#, r"C:\rustyfiles\else.exe"] {
+        assert_eq!(takes_select(other), None, "{other}");
+    }
 }
 
 /// Bring a window to the front and give it the keyboard.
