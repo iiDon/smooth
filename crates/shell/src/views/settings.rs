@@ -423,6 +423,7 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
+            l.toggle("Screenshots", "Win+Shift+S and Print Screen: draw a rectangle, and it is copied", cfg.general.shot_keys, |c| c.general.shot_keys ^= true);
             l.toggle(
                 "Win+V",
                 if cfg.feeds.clipboard { tr("What you copied, with pictures and a search") } else { tr("Needs “Remember what I copy”, under Privacy") },

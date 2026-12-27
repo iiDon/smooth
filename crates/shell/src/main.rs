@@ -58,6 +58,16 @@ fn main() {
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
         "" | "--try" | "--swapped" => run(first == "--try", first == "--swapped"),
+        // Two things start it at sign-in, whichever comes first. The other one finds it running and has nothing to say.
+        "--startup" => {
+            if win::there() {
+                return;
+            }
+            taskbar::wait_for_explorer(Duration::from_secs(30));
+            if guard::alone_now() {
+                run(false, true)
+            }
+        }
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");

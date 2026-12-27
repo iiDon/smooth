@@ -193,6 +193,8 @@ pub struct General {
     pub alt_tab: bool,
     pub switcher: Switcher,
     pub media_keys: bool,
+    /// Win+Shift+S and Print Screen copy a part of the screen.
+    pub shot_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clock: Clock,
@@ -427,6 +429,7 @@ impl Default for General {
             switcher: Switcher::Windows,
             media_keys: true,
             clips_key: true,
+            shot_keys: true,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,

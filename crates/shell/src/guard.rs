@@ -45,6 +45,10 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    // With the session everything ends, and the next one begins with us.
+    if taskbar::session_ends() && util::data_dir().join("taskbar.txt").exists() && crate::install::autostart() {
+        return;
+    }
     if code.0 == SWAP {
         let since = std::time::Instant::now();
         while !running() && since.elapsed() < COMING {
@@ -100,6 +104,10 @@ pub fn alone() -> bool {
         }
         ours
     }
+}
+/// The same, only asked.
+pub fn alone_now() -> bool {
+    !running()
 }
 /// Wait for a process to end, but not for longer than that.
 pub fn ended(pid: u32, time: Duration) -> bool {

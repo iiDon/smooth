@@ -152,6 +152,41 @@ impl Held {
     }
 }
 
+/// A part of the screen that lifts off from exactly where it is and sinks into a place, whatever the shape of either. It keeps
+/// its own shape, and fades with the last of the way. It is gone when `time` is over.
+pub fn sink(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, into: Rect, time: Duration) -> Result<ContainerVisual> {
+    let c = &gfx.compositor;
+    let l = gfx.layer()?;
+    let fine = b.w as f32 / from.w.max(1.0);
+    l.paint(b.w as f32, b.h as f32, 1.0, |p| {
+        let a = p.area();
+        p.image(b, a, 10.0 * k * fine, 1.0);
+        p.stroke(a, 10.0 * k * fine, (1.5 * k * fine).max(1.0), Color::WHITE.alpha(0.55));
+    })?;
+    l.stretch()?;
+    l.visual.SetSize(Vector2 { X: from.w, Y: from.h })?;
+    let v = c.CreateContainerVisual()?;
+    v.SetSize(Vector2 { X: from.w, Y: from.h })?;
+    v.Children()?.InsertAtTop(&l.visual)?;
+    let small = (into.w / from.w.max(1.0)).min(into.h / from.h.max(1.0)).min(1.0);
+    let to = into.center(from.w * small, from.h * small);
+    let ease = |a: (f32, f32), b: (f32, f32)| c.CreateCubicBezierEasingFunction(Vector2 { X: a.0, Y: a.1 }, Vector2 { X: b.0, Y: b.1 });
+    // A breath before it goes; then a curve, because the two ways are not equally fast.
+    let (side, down, size) = (ease((0.42, 0.0), (0.2, 1.0))?, ease((0.62, -0.06), (0.36, 1.0))?, ease((0.5, 0.0), (0.18, 1.0))?);
+    for (name, start, end, on) in [(h!("Offset.X"), from.x, to.x, &side), (h!("Offset.Y"), from.y, to.y, &down), (h!("Scale.X"), 1.0, small, &size), (h!("Scale.Y"), 1.0, small, &size)] {
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrame(0.0, start)?;
+        a.InsertKeyFrameWithEasingFunction(1.0, end, on)?;
+        a.SetDuration(span(time))?;
+        v.StartAnimation(name, &a)?;
+    }
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    [(0.0, 1.0), (0.82, 1.0), (1.0, 0.0)].iter().try_for_each(|(t, o)| a.InsertKeyFrame(*t, *o))?;
+    a.SetDuration(span(time))?;
+    v.StartAnimation(h!("Opacity"), &a)?;
+    Ok(v)
+}
+
 /// A picture that flies from one place to another and shrinks on the way. `from` and `to` have the
 /// same shape. A `fresh` one pops up where it starts. It is gone when `time` is over.
 #[allow(clippy::too_many_arguments)]

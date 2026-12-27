@@ -262,6 +262,8 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// Choose a part of the screen and copy it.
+    Snip,
     Quit,
     RestartExplorer,
 }

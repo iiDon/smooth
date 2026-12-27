@@ -153,7 +153,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::CODE, "Terminal", Act::Url("wt.exe".into())),
                 i(g::APPS, tr("Installed apps"), Act::Url("ms-settings:appsfeatures".into())),
                 None,
-                i(g::PICTURE, tr("Screenshot"), Act::Url("ms-screenclip:".into())),
+                i(g::PICTURE, tr("Screenshot"), Act::Snip),
                 i(g::PICKER, tr("Colour picker"), Act::ColorPicker),
                 None,
                 i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),

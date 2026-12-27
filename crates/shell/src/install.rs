@@ -35,10 +35,60 @@ pub fn autostart() -> bool {
     let off = util::reg_bytes(HKEY_CURRENT_USER, APPROVED, APP).is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
     !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
 }
+/// What Windows is told to start.
+fn at_sign_in(exe: &str) -> String {
+    format!("\"{exe}\" --startup")
+}
+fn task_name() -> String {
+    format!("Smooth start ({})", std::env::var("USERNAME").unwrap_or_default())
+}
+/// Windows goes through its list of programs to start only when the desktop has been there for a while, and slowly. A task
+/// of the user's own starts at the sign-in itself. The list stays as well: it is what the settings of Windows show, and it
+/// does the job if the task is lost.
+fn task(on: bool) -> std::io::Result<()> {
+    let tool = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\schtasks.exe");
+    let run = |args: &[&std::ffi::OsStr]| Command::new(&tool).args(args).creation_flags(CREATE_NO_WINDOW.0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let name = task_name();
+    if !on {
+        return run(&["/Delete".as_ref(), "/F".as_ref(), "/TN".as_ref(), name.as_ref()]).map(drop);
+    }
+    let text = |v: &str| v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let var = |v: &str| std::env::var(v).unwrap_or_default();
+    let user = text(&format!("{}\\{}", var("USERDOMAIN"), var("USERNAME")));
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Starts Smooth at sign-in. Made and removed by its settings (Start with Windows).</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>
+  <Actions Context="Author"><Exec><Command>{}</Command><Arguments>--startup</Arguments></Exec></Actions>
+</Task>"#,
+        text(&exe().to_string_lossy())
+    );
+    let file = std::env::temp_dir().join(format!("smooth-task-{}.xml", std::process::id()));
+    let bytes: Vec<u8> = std::iter::once(0xfeff).chain(xml.encode_utf16()).flat_map(u16::to_le_bytes).collect();
+    std::fs::write(&file, bytes)?;
+    let done = run(&["/Create".as_ref(), "/F".as_ref(), "/TN".as_ref(), name.as_ref(), "/XML".as_ref(), file.as_ref()]);
+    let _ = std::fs::remove_file(&file);
+    match done?.success() {
+        true => Ok(()),
+        false => Err(std::io::Error::other("schtasks")),
+    }
+}
+/// Versions before had only the list, and without the word that keeps the second start quiet.
+pub fn renew_autostart() {
+    let line = util::reg_text(HKEY_CURRENT_USER, RUN, APP).unwrap_or_default();
+    if autostart() && line != at_sign_in(&exe().to_string_lossy()) {
+        let _ = set_autostart(true);
+    }
+}
 pub fn set_autostart(on: bool) -> Done {
     util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
+    // Without it there still is the list.
+    let _ = task(on);
     if on {
-        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
+        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &at_sign_in(&exe().to_string_lossy()))
     } else {
         util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
         Ok(())
@@ -96,7 +146,7 @@ pub fn install() -> Done {
     if from != to {
         // From now on Windows starts the installed copy, not the downloaded one.
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
-            util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
+            util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &at_sign_in(&path))?;
         }
         Command::new(&to).spawn().map_err(wrong)?;
     }

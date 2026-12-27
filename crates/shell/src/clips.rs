@@ -2,7 +2,7 @@
 //! a screenshot in the pill.
 use crate::app::{file, App, Tick};
 use crate::icons::BIG;
-use crate::jobs::Copied;
+use crate::jobs::{Copied, Msg};
 use crate::overlay::Slot;
 use crate::state::*;
 use crate::surface::Place;
@@ -294,6 +294,42 @@ impl App {
 
     // A screenshot on offer.
 
+    /// Let the user choose a part of the screen. What comes of it arrives by way of the clipboard, like any other picture.
+    pub fn snip(&mut self, after: Duration) {
+        let chosen = self.link.post(Msg::Snipped);
+        util::thread("snip", move || {
+            std::thread::sleep(after);
+            smooth_platform::snip::take(chosen);
+        });
+    }
+    /// It lifts off at once; writing it down takes longer than anybody wants to wait.
+    pub fn snipped(&mut self, p: Pixels, (l, t, r, b): (i32, i32, i32, i32)) {
+        if !self.st.cfg.alerts.shots || !self.st.cfg.feeds.clipboard || self.game {
+            return;
+        }
+        self.stop_flight();
+        let picture = Bitmap::new(p.w, p.h, p.bgra);
+        let m = util::monitor_at((l + r) / 2, (t + b) / 2);
+        let motion = self.motion;
+        let from = |s: &crate::overlay::Overlay| smooth_core::rect((l - s.m.x) as f32, (t - s.m.y) as f32, (r - l) as f32, (b - t) as f32);
+        let time = self.screens.iter_mut().find(|s| s.m.id == m).and_then(|s| s.sink(motion, &picture, from(s)));
+        if let Some(time) = time {
+            let end = Instant::now() + time;
+            self.flown = Some(end);
+            self.at(Tick::Land, end);
+        }
+    }
+    /// A pill that is only an icon has no room for the picture, so that comes out above it for a moment.
+    fn show_shot(&mut self) {
+        let small = self.st.cfg.bar.length(Island::Pill) == smooth_core::config::Length::Icon;
+        if !small || self.shown.panel.is_some() && !self.soft {
+            return;
+        }
+        let here = self.here();
+        let Some(from) = self.screen(here).and_then(|s| s.island(Island::Pill)) else { return };
+        self.open_soft(What::Shot, here, from);
+        self.after(Tick::Unhover, 3200);
+    }
     fn offer(&mut self, id: u64, p: Pixels) {
         if !self.st.cfg.alerts.shots || self.game {
             return;
@@ -303,7 +339,11 @@ impl App {
         if !self.shots.accept(id, now) {
             return;
         }
-        self.stop_flight();
+        // One from long ago has nothing to do with this picture.
+        let flown = self.flown.take().filter(|t| t.elapsed() < AGAIN);
+        if flown.is_none() {
+            self.stop_flight();
+        }
         let b = Bitmap::new(p.w, p.h, p.bgra);
         self.st.icons.borrow_mut().insert(format!("{BIG}{path}"), Some(b.clone()));
         if self.st.toast.as_ref().is_some_and(|t| t.note.aumid.starts_with(SNIPPING)) {
@@ -313,11 +353,15 @@ impl App {
         if self.panel() == Some(&What::Shot) {
             self.close(false);
         }
-        let away = !self.motion.flight().is_zero();
+        // One that was chosen here is on its way already, or even there.
+        let away = flown.map_or(!self.motion.flight().is_zero(), |t| t > now);
         let until = now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight();
         self.st.shot = Some(Shot { id, until, away });
-        self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
+        self.flight = (away && flown.is_none()).then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;
+        if !away {
+            self.show_shot();
+        }
     }
     /// The pill knows where the picture goes, so off it flies.
     pub fn take_off(&mut self) {
@@ -329,14 +373,26 @@ impl App {
         self.at(Tick::Land, Instant::now() + time.unwrap_or_default());
     }
     pub fn land(&mut self) {
-        let Some(s) = self.st.shot.as_mut().filter(|s| s.away) else { return };
-        s.away = false;
+        match self.st.shot.as_mut().filter(|s| s.away) {
+            Some(s) => s.away = false,
+            // Faster than it could be written down. What follows waits for that.
+            None if self.flown.is_some() => {
+                for screen in &mut self.screens {
+                    if screen.end_flight() {
+                        screen.land(Island::Pill, self.motion);
+                    }
+                }
+                return;
+            }
+            None => return,
+        }
         self.dirty |= topic::PILL;
         for screen in &mut self.screens {
             if screen.end_flight() {
                 screen.land(Island::Pill, self.motion);
             }
         }
+        self.show_shot();
     }
 
     fn stop_flight(&mut self) {

@@ -218,6 +218,8 @@ pub struct App {
     pub switch_all: Vec<isize>,
     /// Where the pointer was when the windows were spread out. Whoever has moved it since wants to use it, so they stay.
     pub mission_from: Option<(i32, i32)>,
+    /// Until when a chosen part of the screen is on its way into the pill. It sets out before it is in the list.
+    pub flown: Option<Instant>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -267,6 +269,9 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        if !run.trial && !run.hands_off {
+            util::thread("autostart", crate::install::renew_autostart);
+        }
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -325,6 +330,7 @@ impl App {
             starting: vec![],
             switch_all: vec![],
             mission_from: None,
+            flown: None,
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -1169,6 +1175,7 @@ impl App {
                     self.agents(now);
                 }
             }
+            Msg::Snipped((p, place)) => self.snipped(p, place),
             Msg::Wallpaper(small, accent, blurred, desks) => {
                 for (id, p) in desks {
                     let b = Bitmap::new(p.w, p.h, p.bgra);
@@ -1361,7 +1368,9 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        let shots = !self.run.trial && g.shot_keys;
+        keys::SHOTS.store(shots, Relaxed);
+        if win_only || alt_tab || shots || on && (g.win_key || g.media_keys || clips) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1372,6 +1381,7 @@ impl App {
         self.take_keys();
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
+        taskbar::STAYS_AWAY.store(on && g.replace_taskbar && self.st.autostart, std::sync::atomic::Ordering::SeqCst);
         if on && g.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
@@ -2236,7 +2246,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, (g.win_key, g.win_opens), g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, (g.win_key, g.win_opens, g.shot_keys), g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();

@@ -64,6 +64,8 @@ pub enum Msg {
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
+    /// A part of the screen was chosen, and where on the desktop it is: left, top, right, bottom.
+    Snipped((Pixels, (i32, i32, i32, i32))),
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),

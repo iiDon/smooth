@@ -918,6 +918,21 @@ impl Overlay {
     }
     /// The picture of a screenshot flies from the pointer into the pill. Says when it is there; `None`
     /// if it cannot go.
+    /// A part of this screen, in its pixels, goes into the pill. Returns how long that takes.
+    pub fn sink(&mut self, motion: Motion, b: &Bitmap, from: Rect) -> Option<Duration> {
+        let time = motion.flight();
+        if time.is_zero() || !self.side.shows(Island::Pill) {
+            return None;
+        }
+        let pill = px(self.island(Island::Pill)?, self.scale);
+        self.end_flight();
+        let v = smooth_compose::play::sink(&self.gfx, b, self.scale, from, pill.inset(5.0 * self.scale, 5.0 * self.scale), time).ok()?;
+        self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
+        self.shot_flight = Some(v);
+        // Above what has just darkened the screen.
+        self.raise();
+        Some(time)
+    }
     pub fn fly(&mut self, st: &State, motion: Motion, f: &Flight) -> Option<Duration> {
         if st.pill() != Pill::Shot {
             return None;

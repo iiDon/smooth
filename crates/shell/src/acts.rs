@@ -371,12 +371,7 @@ impl App {
                 } else {
                     self.close(false);
                 }
-                let shot = u.starts_with("ms-screenclip:");
                 util::thread("open", move || {
-                    if shot {
-                        // Our own panel should not be in the picture.
-                        std::thread::sleep(Duration::from_millis(350));
-                    }
                     util::open(&u);
                 });
             }
@@ -402,6 +397,7 @@ impl App {
                     self.say(tr("That did not work"), &e.message());
                 }
                 self.st.autostart = crate::install::autostart();
+                taskbar::STAYS_AWAY.store(self.st.autostart && self.st.cfg.general.replace_taskbar && !self.run.trial, std::sync::atomic::Ordering::SeqCst);
                 self.dirty |= topic::VIEW;
             }
             Act::Claude(to) => {
@@ -425,6 +421,11 @@ impl App {
                     self.dirty |= topic::UPDATE;
                     crate::update::fetch(&self.link, r, self.run.trial);
                 }
+            }
+            Act::Snip => {
+                self.close(false);
+                // The panel this was chosen from should not be in the picture.
+                self.snip(Duration::from_millis(350));
             }
             Act::ColorPicker => {
                 self.close(false);

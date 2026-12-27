@@ -11,12 +11,46 @@ use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 fn note() -> PathBuf {
     data_dir().join("taskbar.txt")
+}
+
+/// There while the taskbars of the other screens are switched off.
+fn others() -> PathBuf {
+    data_dir().join("taskbars.txt")
+}
+/// "Show my taskbar on all displays" in the settings of Windows. Explorer shows a taskbar of another screen again and again
+/// after it was hidden, so there should be none.
+fn on_all_screens(on: bool) {
+    const PLACE: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+    const NAME: &str = "MMTaskbarEnabled";
+    if (crate::util::reg_u32(HKEY_CURRENT_USER, PLACE, NAME) != Some(0)) == on || crate::util::reg_set_u32(HKEY_CURRENT_USER, PLACE, NAME, on as u32).is_err() {
+        return;
+    }
+    let what: Vec<u16> = "TraySettings\0".encode_utf16().collect();
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None);
+    }
+}
+
+/// Smooth is back right after the next sign-in, so at the end of this one the taskbar stays away. Otherwise it would be the
+/// first thing to see there.
+pub static STAYS_AWAY: AtomicBool = AtomicBool::new(false);
+/// Windows is about to end the session.
+pub fn session_ends() -> bool {
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+/// Wait until Explorer has a taskbar, but not for longer than that.
+pub fn wait_for_explorer(time: Duration) {
+    let since = Instant::now();
+    while explorer_bars().is_empty() && since.elapsed() < time {
+        std::thread::sleep(Duration::from_millis(40));
+    }
 }
 
 /// Explorer's taskbars. The tray host of this app has the same class name and must not be touched.
@@ -140,6 +174,9 @@ pub fn hide() {
         cover();
         set_state(ABS_AUTOHIDE);
         cover();
+        if others().exists() || std::fs::write(others(), "1").is_ok() {
+            on_all_screens(false);
+        }
     });
 }
 /// Hide what Explorer has shown again.
@@ -191,6 +228,10 @@ pub fn restore() {
     };
     show();
     set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    if others().exists() {
+        on_all_screens(true);
+        let _ = std::fs::remove_file(others());
+    }
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
     // Another copy that is still running may have hidden it in the meantime.
