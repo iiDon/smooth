@@ -55,6 +55,8 @@ const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
+/// Pointer travel that keeps the windows spread out after Alt is up.
+const STAY: i32 = 40;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
@@ -165,6 +167,19 @@ impl App {
                         self.grab = Grab::Island(i);
                         self.drag_island(n, i, x);
                     }
+                    (Slot::Sheet, None) if far > WINDOW_DRAG && self.panel() == Some(&What::Mission) => {
+                        let (place, px, py) = (*place, *px, *py);
+                        let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Sheet, place).map(|(s, r)| (s.act.clone(), r)) else { return };
+                        self.feel(n, Slot::Sheet, place, None);
+                        util::pressed(VK_ESCAPE);
+                        self.grab = Grab::Window;
+                        let (w, h) = crate::views::widgets::PREVIEW;
+                        let grip = ((px - r.x) / r.w * w, (py - r.y) / r.h * h);
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip, home: Rect::default(), to: None });
+                        self.st.hauled = Some((win, None));
+                        self.dirty |= topic::APPS;
+                        self.haul();
+                    }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
@@ -223,8 +238,19 @@ impl App {
             let (x, y) = s.point(x - s.m.x, y - s.m.y);
             s.hit(&self.st, x, y).is_some()
         };
-        let back = c.home.contains(x as f32, y as f32) || self.screens.iter().any(glass);
-        c.to = if back { None } else { wins::landing(c.win, x, y) };
+        if self.panel() == Some(&What::Mission) {
+            // Among the spread out windows only another screen is another place.
+            let own = self.st.wins.iter().find(|w| w.hwnd == c.win).map(|w| w.monitor);
+            c.to = wins::landing(c.win, x, y).filter(|l| Some(l.monitor) != own);
+            let now = Some((c.win, c.to.map(|l| l.monitor)));
+            if self.st.hauled != now {
+                self.st.hauled = now;
+                self.dirty |= topic::APPS;
+            }
+        } else {
+            let back = c.home.contains(x as f32, y as f32) || self.screens.iter().any(glass);
+            c.to = if back { None } else { wins::landing(c.win, x, y) };
+        }
         self.shown.cargo = Some(c);
         if self.dirty == 0 {
             // Nothing else has changed, so there is no need to look at everything.
@@ -238,9 +264,10 @@ impl App {
     }
     fn drop_window(&mut self) {
         self.dirty |= topic::VIEW;
+        self.st.hauled = None;
         let Some((win, to)) = self.shown.cargo.take().and_then(|c| Some((c.win, c.to?))) else { return };
         if wins::move_to(win, &to) {
-            if !self.run.hands_off {
+            if !self.run.hands_off && self.panel() != Some(&What::Mission) {
                 wins::front(win);
             }
             self.after(Tick::Windows, 200);
@@ -286,7 +313,7 @@ impl App {
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
         // Pointing chooses in the switcher only after the cursor has moved.
-        if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
+        if let (Some(What::Switcher | What::Mission), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
             if self.switch_cursor.is_none() {
                 if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
                     self.st.selected = i;
@@ -387,6 +414,9 @@ impl App {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+            } else if slot == Slot::Sheet && self.panel() == Some(&What::Mission) {
+                // Between the windows there is only the way out.
+                self.close(true);
             } else {
                 self.set_field(self.home_field());
                 let at = self.screens[n].surface(Slot::Sheet).map(|s| s.rect);
@@ -549,6 +579,7 @@ impl App {
             }
             Grab::Window => {
                 self.shown.cargo = None;
+                self.st.hauled = None;
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
@@ -1175,11 +1206,22 @@ impl App {
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
                 }
+                if self.panel() == Some(&What::Mission) {
+                    // The keys are in use again.
+                    self.mission_from = Some(self.pointer());
+                }
                 self.choose(if back { -1 } else { 1 });
             }
             Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
+                if self.panel() == Some(&What::Mission) {
+                    let now = self.pointer();
+                    if self.mission_from.is_some_and(|f| (now.0 - f.0).abs().max((now.1 - f.1).abs()) > STAY) {
+                        keys::SWITCHING.store(false, Relaxed);
+                        return;
+                    }
+                }
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
@@ -1215,6 +1257,10 @@ impl App {
     /// Does Alt+Tab show apps instead of windows?
     fn mac(&self) -> bool {
         self.st.cfg.general.switcher == smooth_core::config::Switcher::Mac
+    }
+    /// Does it spread out all windows?
+    fn mission(&self) -> bool {
+        self.st.cfg.general.switcher == smooth_core::config::Switcher::Mission
     }
     /// All windows of the app that `h` belongs to, front to back.
     fn siblings(&self, h: isize) -> Vec<isize> {
@@ -1256,11 +1302,16 @@ impl App {
     }
     pub fn open_switcher(&mut self) {
         if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
+            if self.mission() {
+                self.measure();
+                self.mission_from = Some(self.pointer());
+                return self.open(What::Mission, Some(self.here()), None);
+            }
             self.open(What::Switcher, Some(self.here()), None);
         }
     }
     fn end_switch(&mut self, back: bool) {
-        if self.panel() == Some(&What::Switcher) {
+        if matches!(self.panel(), Some(What::Switcher | What::Mission)) {
             self.close(back);
         } else {
             self.clear_switch();
@@ -1278,7 +1329,11 @@ impl App {
             VK_ESCAPE => return self.end_switch(true),
             VK_LEFT => return self.choose(-1),
             VK_RIGHT => return self.choose(1),
-            VK_RETURN => return self.key(keys::Key::SwitchDone),
+            VK_RETURN => {
+                self.mission_from = None;
+                return self.key(keys::Key::SwitchDone);
+            }
+            _ if self.mission() && k != VK_DELETE => return,
             _ if self.mac() => return self.mac_key(k),
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {

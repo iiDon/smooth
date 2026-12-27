@@ -21,8 +21,9 @@ choice!(
     Length { Full, Icon, Short, Long }
 );
 choice!(
-    /// Alt+Tab: a live picture of every window, or as on a Mac one icon for every app.
-    Switcher { Windows, Mac }
+    /// Alt+Tab: a live picture of every window, as on a Mac one icon for every app, or all windows spread out on
+    /// their screens, where they can also be moved.
+    Switcher { Windows, Mac, Mission }
 );
 choice!(
     /// What comes when Start is asked for: ours, Raycast, or the one of Windows.

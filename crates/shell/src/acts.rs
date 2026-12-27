@@ -134,7 +134,7 @@ impl App {
                 }
             }
             Act::Window(h) => {
-                let switching = self.panel() == Some(&What::Switcher);
+                let switching = matches!(self.panel(), Some(What::Switcher | What::Mission));
                 self.close(false);
                 if switching {
                     self.switch_to(h);
@@ -364,7 +364,13 @@ impl App {
             }
             Act::Url(u) => {
                 self.expect();
-                self.close(false);
+                if at.slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::System(_))) {
+                    // The settings stay, and where they are, also when the page of Windows gets the keyboard.
+                    let place = self.screen(at.monitor).and_then(|s| s.surface(Slot::Sheet)).map(|s| (s.rect.x, s.rect.y));
+                    self.shown.moved = self.shown.moved.or(place);
+                } else {
+                    self.close(false);
+                }
                 let shot = u.starts_with("ms-screenclip:");
                 util::thread("open", move || {
                     if shot {

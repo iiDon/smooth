@@ -55,7 +55,7 @@ fn rows(l: &mut List, p: Sys) {
             l.switch(tr("Mute"), "", s.muted, Act::Mute);
             l.section(tr("Play through"));
             for d in &s.devices {
-                l.option(&d.name, d.id == s.device, Act::Output(d.id.clone()));
+                l.option(&d.name, "", d.id == s.device, Act::Output(d.id.clone()));
             }
             if s.devices.is_empty() {
                 l.note(tr("No output"));
@@ -78,7 +78,26 @@ fn rows(l: &mut List, p: Sys) {
             if let Some(on) = n.wifi {
                 l.switch("Wi-Fi", "", on, Act::Wifi(!on));
                 if on {
-                    l.button("Wi-Fi", "", tr("Choose"), Act::Open(What::Quick(Quick::Wifi)));
+                    // All of it happens here: nobody wants to be sent to another panel for a network.
+                    if n.blocked {
+                        l.button(tr("Windows hides the network list"), tr("Allow location access for desktop apps"), tr("Open settings"), Act::Url("ms-settings:privacy-location".into()));
+                    } else if n.networks.is_empty() {
+                        l.note(tr("Looking for networks…"));
+                    }
+                    for w in n.networks.iter().take(12) {
+                        let sub = if w.connected {
+                            tr("Connected")
+                        } else if n.failed.as_deref() == Some(&w.ssid) {
+                            tr("Could not connect")
+                        } else {
+                            ""
+                        };
+                        let act = if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), w.secure && !w.known) };
+                        l.option(&w.ssid, sub, w.connected, act);
+                        if st.wifi_ask.as_deref() == Some(&w.ssid) {
+                            l.password();
+                        }
+                    }
                 }
             }
             l.section("Bluetooth");
@@ -104,7 +123,7 @@ fn rows(l: &mut List, p: Sys) {
             }
             l.section(tr("Plan"));
             for x in &st.plans {
-                l.option(&x.name, x.active, Act::Plan(x.id));
+                l.option(&x.name, "", x.active, Act::Plan(x.id));
             }
             l.section("Windows");
             l.button(tr("Power"), "", tr("Choose"), Act::Open(What::Menu(Menu::Power)));

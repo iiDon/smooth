@@ -62,7 +62,7 @@ pub fn panel_owner(w: &What) -> Option<Island> {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::System(_) | What::Edit | What::Welcome(_) | What::Switcher)
+    matches!(w, What::Settings(_) | What::System(_) | What::Edit | What::Welcome(_) | What::Switcher | What::Mission)
 }
 
 /// Can be dragged around by any empty part of it.
@@ -341,7 +341,7 @@ impl Overlay {
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
-        let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
+        let (panel, menu, tip) = (shown.panel.clone().filter(|p| p.monitor == self.m.id || p.what == What::Mission), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
@@ -437,6 +437,7 @@ impl Overlay {
             match &p.what {
                 // Over the button it belongs to.
                 What::System(_) => layout::popover(st, cx.ctx, p.from, s),
+                What::Mission => rect(0.0, if bottom { 0.0 } else { layout::STRIP }, s.0, s.1),
                 What::Edit => layout::popover(st, cx.ctx, rect(cx.ctx.w / 2.0, 0.0, 0.0, 0.0), s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
@@ -465,7 +466,7 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    let time = if matches!(p.what, What::Switcher | What::Mission) { motion.popover().mul_f32(0.6) } else { motion.popover() };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
                     *slot = Some(s);
                 }

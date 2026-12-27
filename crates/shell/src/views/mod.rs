@@ -4,6 +4,7 @@ pub mod clips;
 pub mod edit;
 pub mod home;
 pub mod menu;
+pub mod mission;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -67,7 +68,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::System(_) => tr("Windows settings").into(),
         What::Edit => edit::TITLE.into(),
         What::Welcome(_) => smooth_core::APP.into(),
-        What::Switcher => tr("Switch windows").into(),
+        What::Switcher | What::Mission => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(Menu::Island(i)) => settings::island_name(*i).into(),
         What::Menu(_) => tr("Menu").into(),
@@ -99,6 +100,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
+        What::Mission => VIEW | ICONS | APPS,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
         What::Edit => VIEW,
@@ -106,8 +108,8 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
-        What::System(_) => SOUND | NET | POWER | ICONS | VIEW,
-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
+        What::System(_) => SOUND | NET | POWER | ICONS | VIEW | EDIT,
+        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | TRAY,
     }
 }
 
@@ -175,6 +177,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
+        What::Mission => mission::size(ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
@@ -202,6 +205,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
+        What::Mission => 0.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
     }
@@ -217,6 +221,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
+        What::Mission => mission::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),

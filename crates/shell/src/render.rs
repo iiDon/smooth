@@ -173,6 +173,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.selected = 1;
             What::Switcher
         }
+        "mission" => {
+            let places = [(60.0, 40.0, 1100.0, 760.0), (700.0, 200.0, 820.0, 620.0), (1200.0, 60.0, 640.0, 900.0), (200.0, 500.0, 760.0, 460.0), (900.0, 640.0, 520.0, 360.0)];
+            for (n, w) in st.wins.iter_mut().enumerate() {
+                w.monitor = 1;
+                let (x, y, a, b) = places[n % places.len()];
+                st.frames.insert(w.hwnd, rect(x, y, a, b));
+            }
+            st.selected = 1;
+            What::Mission
+        }
         "bar-few" => {
             st.monitors = vec![(1, "A".into())];
             st.cfg.bar.app_places.insert("A".into(), 7);
@@ -251,6 +261,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
+            Some(("system", "wifi")) => {
+                st.net.wifi = Some(true);
+                st.wifi_ask = st.net.networks.iter().find(|w| !w.connected).map(|w| w.ssid.clone());
+                What::System(Sys::Network)
+            }
             Some(("system", p)) => What::System(Sys::ALL.into_iter().find(|x| format!("{x:?}").to_lowercase() == p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {

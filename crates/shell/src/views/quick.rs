@@ -19,7 +19,7 @@ pub fn tray(st: &State) -> Vec<usize> {
     v
 }
 
-fn tray_label(st: &State, i: usize) -> String {
+pub(super) fn tray_label(st: &State, i: usize) -> String {
     let tip = &st.tray[i].tip;
     if tip.is_empty() {
         tr("App in the background").to_string()

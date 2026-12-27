@@ -238,6 +238,22 @@ pub fn let_forward() {
     }
 }
 
+/// What is seen of a window, on the desktop; of a minimised one, what will be seen when it is back.
+pub fn frame(h: isize) -> Option<Rect> {
+    unsafe {
+        let w = hwnd(h);
+        if IsIconic(w).as_bool() {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            GetWindowPlacement(w, &mut p).ok()?;
+            return Some(from(p.rcNormalPosition));
+        }
+        let mut q = RECT::default();
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            GetWindowRect(w, &mut q).ok()?;
+        }
+        Some(from(q))
+    }
+}
 /// Where a window ends up when it is dropped somewhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Landing {

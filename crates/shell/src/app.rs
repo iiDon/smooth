@@ -216,6 +216,8 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
+    /// Where the pointer was when the windows were spread out. Whoever has moved it since wants to use it, so they stay.
+    pub mission_from: Option<(i32, i32)>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -322,6 +324,7 @@ impl App {
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
+            mission_from: None,
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -656,6 +659,9 @@ impl App {
                 }
             }
             Tick::Rescan => {
+                if self.panel() == Some(&What::System(Sys::Network)) && self.st.net.wifi == Some(true) {
+                    let _ = self.to.net.send(net::Cmd::Scan);
+                }
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
                     Some(What::Quick(Quick::Bluetooth) | What::System(Sys::Network)) => net::Cmd::Devices,
@@ -1259,6 +1265,8 @@ impl App {
         let px = match self.st.cfg.general.switcher {
             // Its icons are the biggest there are.
             smooth_core::config::Switcher::Mac => 128,
+            // Those of the minimised ones.
+            smooth_core::config::Switcher::Mission => 96,
             _ if self.screens.iter().any(|s| s.scale > 1.55) => 96,
             _ => 64,
         };
@@ -1422,6 +1430,19 @@ impl App {
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
     }
 
+    /// Find out where the windows are, for spreading them out.
+    pub fn measure(&mut self) {
+        let mut frames = HashMap::new();
+        for w in &self.st.wins {
+            let Some((r, s)) = wins::frame(w.hwnd).zip(self.screens.iter().find(|s| s.m.id == w.monitor)) else { continue };
+            let (x, y) = s.point(r.x as i32 - s.m.x, r.y as i32 - s.m.y);
+            frames.insert(w.hwnd, rect(x, y, (r.w / s.scale).max(160.0), (r.h / s.scale).max(100.0)));
+        }
+        if frames != self.st.frames {
+            self.st.frames = frames;
+            self.dirty |= topic::APPS;
+        }
+    }
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
         let list = self.lister.list();
@@ -1467,6 +1488,9 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if self.panel() == Some(&What::Mission) {
+            self.measure();
+        }
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
@@ -1548,7 +1572,7 @@ impl App {
                 self.after(Tick::Look, 400);
             }
             let s = &self.screens[n];
-            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
+            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id || p.what == What::Mission).map(|p| in_the_middle(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
@@ -1681,7 +1705,7 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
-        if self.game && matches!(what, What::Start | What::Switcher) {
+        if self.game && matches!(what, What::Start | What::Switcher | What::Mission) {
             if let Some(screen) = self.screen(monitor) {
                 screen.vanish(false);
             }
@@ -1699,14 +1723,14 @@ impl App {
         self.focus = None;
         self.set_field(None);
         if fresh {
-            self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
+            self.switch_cursor = matches!(what, What::Switcher | What::Mission).then(|| self.pointer());
         }
         if fresh || was {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
         // A game can keep recentering the pointer until it loses foreground focus.
-        let switcher = what == What::Switcher;
+        let switcher = matches!(what, What::Switcher | What::Mission);
         if !self.run.hands_off && (!switcher || self.game || wins::fullscreen(wins::foreground()).is_some() || win::cursor_confined()) {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
@@ -1801,7 +1825,7 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
-        if p.what == What::Switcher {
+        if matches!(p.what, What::Switcher | What::Mission) {
             self.clear_switch();
         }
         self.commit_field();

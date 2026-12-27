@@ -91,6 +91,53 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
     rect(within(at.0 - w / 2.0, work.x, work.right() - w), within(at.1 - h / 2.0, work.y, work.bottom() - h), w, h)
 }
 
+/// All windows of a screen side by side, each in its proportions and about where it was: those further up in the rows
+/// further up, those further left more to the left. As big as possible, but no bigger than `most` times their size.
+/// `below` is the room for a name under each.
+pub fn spread(windows: &[Rect], area: Rect, gap: f32, below: f32, most: f32) -> Vec<Rect> {
+    let n = windows.len();
+    let mut down: Vec<usize> = (0..n).collect();
+    down.sort_by(|a, b| windows[*a].cy().total_cmp(&windows[*b].cy()));
+    let mut best: Option<(f32, Vec<Vec<usize>>)> = None;
+    for count in 1..=n.min(8) {
+        // Rows that differ by one at most; the first ones are the fuller.
+        let (few, more) = (n / count, n % count);
+        let mut left = &down[..];
+        let mut rows = vec![];
+        for i in 0..count {
+            let (row, rest) = left.split_at(few + (i < more) as usize);
+            let mut row = row.to_vec();
+            row.sort_by(|a, b| windows[*a].cx().total_cmp(&windows[*b].cx()));
+            rows.push(row);
+            left = rest;
+        }
+        let tall: f32 = rows.iter().map(|r| r.iter().map(|i| windows[*i].h).fold(1.0, f32::max)).sum();
+        let high = (area.h - below * count as f32 - gap * (count - 1) as f32) / tall;
+        let wide = rows.iter().map(|r| (area.w - gap * (r.len() - 1) as f32) / r.iter().map(|i| windows[*i].w.max(1.0)).sum::<f32>()).fold(f32::MAX, f32::min);
+        let k = high.min(wide).min(most);
+        if k > 0.0 && best.as_ref().is_none_or(|b| k > b.0 + 0.001) {
+            best = Some((k, rows));
+        }
+    }
+    let mut out = vec![Rect::default(); n];
+    let Some((k, rows)) = best else { return out };
+    let height = |r: &Vec<usize>| r.iter().map(|i| windows[*i].h * k).fold(0.0, f32::max);
+    let total: f32 = rows.iter().map(|r| height(r) + below).sum::<f32>() + gap * (rows.len() - 1) as f32;
+    let mut y = area.y + (area.h - total) / 2.0;
+    for r in &rows {
+        let h = height(r);
+        let w: f32 = r.iter().map(|i| windows[*i].w * k).sum::<f32>() + gap * (r.len() - 1) as f32;
+        let mut x = area.x + (area.w - w) / 2.0;
+        for &i in r {
+            let (w, own) = (windows[i].w * k, windows[i].h * k);
+            out[i] = rect(x, y + (h - own) / 2.0, w, own);
+            x += w + gap;
+        }
+        y += h + below + gap;
+    }
+    out
+}
+
 /// Tight bounding box `(x, y, w, h)` covering `boxes`, clamped to `0..w` and `0..h`.
 /// Empty input yields `(0, 0, 1, 1)` so an input window stays tiny and never spans the screen.
 pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32, i32, i32, i32) {
@@ -115,6 +162,25 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_spread_out_without_touching() {
+        let area = rect(20.0, 20.0, 1880.0, 960.0);
+        for n in 0..30usize {
+            let w: Vec<Rect> = (0..n).map(|i| rect((i * 397 % 1400) as f32, (i * 211 % 700) as f32, 300.0 + (i * 173 % 1600) as f32, 200.0 + (i * 97 % 800) as f32)).collect();
+            let v = spread(&w, area, 24.0, 30.0, 0.9);
+            assert_eq!(v.len(), n);
+            for (i, r) in v.iter().enumerate() {
+                assert!(r.x >= area.x - 0.5 && r.right() <= area.right() + 0.5 && r.y >= area.y - 0.5 && r.bottom() + 30.0 <= area.bottom() + 0.5, "{n}: {r:?}");
+                assert!((r.w / r.h - w[i].w / w[i].h).abs() < 0.01 && r.w <= w[i].w * 0.9 + 0.5, "its proportions");
+                for q in &v[..i] {
+                    assert!(r.right() < q.x || q.right() < r.x || r.bottom() < q.y || q.bottom() < r.y, "{n}: {r:?} over {q:?}");
+                }
+            }
+        }
+        // Side by side they keep their sides.
+        let v = spread(&[rect(900.0, 0.0, 800.0, 900.0), rect(0.0, 0.0, 800.0, 900.0)], area, 24.0, 30.0, 0.9);
+        assert!(v[1].right() < v[0].x);
+    }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);

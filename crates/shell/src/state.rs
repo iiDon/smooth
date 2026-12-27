@@ -34,6 +34,8 @@ pub enum What {
     /// A new version, and what is new in it.
     Update,
     Switcher,
+    /// All windows, on every screen its own. `Panel::monitor` is only where the keyboard is.
+    Mission,
     Quick(Quick),
     Widget(Island),
     Weather,
@@ -464,6 +466,10 @@ pub struct State {
     pub main: isize,
     /// All of them, with the names Windows has for them.
     pub monitors: Vec<(isize, String)>,
+    /// Where the windows are on their screens, in units of the interface; known while they are spread out.
+    pub frames: HashMap<isize, smooth_core::Rect>,
+    /// The window being dragged there, and the screen it would go to.
+    pub hauled: Option<(isize, Option<isize>)>,
     /// The program in the background that is being moved.
     pub tray_held: Option<String>,
     pub claude_ready: bool,
@@ -548,6 +554,8 @@ impl State {
             monitor: 0,
             main: 0,
             monitors: vec![],
+            frames: Default::default(),
+            hauled: None,
             tray_held: None,
             claude_ready: false,
             autostart: false,

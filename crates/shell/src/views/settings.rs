@@ -183,9 +183,18 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    /// For the network that was chosen: its password, and the button that joins it.
+    pub fn password(&mut self) {
+        let Some(mut q) = self.row(tr("Password"), "", 330.0) else { return };
+        let label = tr("Connect");
+        let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
+        self.ui.button(q.cut_right(w).center(w, 32.0), None, label, Kind::Primary, Act::Submit(Field::WifiPassword));
+        q.cut_right(8.0);
+        self.ui.field(q.cut_right(322.0 - w).center(322.0 - w, 34.0), Field::WifiPassword, tr("Password"), Some(g::KEY), 13.0);
+    }
     /// One of several, each with a row of its own.
-    pub fn option(&mut self, title: &str, on: bool, act: Act) {
-        let Some(r) = self.card(title, "", 24.0) else { return };
+    pub fn option(&mut self, title: &str, sub: &str, on: bool, act: Act) {
+        let Some(r) = self.card(title, sub, 24.0) else { return };
         if on {
             self.ui.p.icon(g::CHECK, rect(r.right() - ROW_PAD - 18.0, r.y, 18.0, r.h), 14.0, self.ui.c.accent);
         }
@@ -311,7 +320,16 @@ fn rows(l: &mut List, p: Page) {
                 island_row(l, i);
             }
             l.toggle("Arrow for apps in the background", "Next to the network and the volume, as in Windows", cfg.bar.tray_arrow, |c| c.bar.tray_arrow ^= true);
-            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            let tray = super::quick::tray(st);
+            if !tray.is_empty() {
+                l.section(tr("Tray icons"));
+                l.note("Those switched on are always on the bar.");
+                for i in tray {
+                    let key = st.tray[i].pin_key.clone();
+                    let on = cfg.bar.tray_pins.contains(&key);
+                    l.switch(&super::quick::tray_label(st, i), "", on, super::quick::toggle_pin(key));
+                }
+            }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
@@ -395,8 +413,12 @@ fn rows(l: &mut List, p: Page) {
             if cfg.general.alt_tab {
                 l.pick(
                     "Alt+Tab shows",
-                    if cfg.general.switcher == Switcher::Mac { "One icon per app. Q quits it, H hides it" } else { "A live picture of every window" },
-                    picks!(cfg.general.switcher, general.switcher; "Windows" => Switcher::Windows, "Apps, as on a Mac" => Switcher::Mac),
+                    match cfg.general.switcher {
+                        Switcher::Mac => "One icon per app. Q quits it, H hides it",
+                        Switcher::Mission => "All windows on their screens. Drag one to another screen",
+                        Switcher::Windows => "A live picture of every window",
+                    },
+                    picks!(cfg.general.switcher, general.switcher; "Windows" => Switcher::Windows, "Apps" => Switcher::Mac, "Mission Control" => Switcher::Mission),
                 );
             }
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
