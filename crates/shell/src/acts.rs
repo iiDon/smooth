@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Opens;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -60,6 +61,14 @@ impl App {
                     self.open(w, Some(at.monitor), from)
                 }
             }
+            Act::Start(to) => match (to, self.st.raycast().map(|a| a.id.clone())) {
+                (Opens::Raycast, Some(id)) => self.launch(id, false),
+                (Opens::Windows, _) => {
+                    self.close(false);
+                    smooth_platform::keys::windows_start();
+                }
+                _ => self.act(Act::Toggle(What::Start), at),
+            },
             Act::Close => self.close(true),
 
             Act::App(id) => self.app(&id, at.monitor),

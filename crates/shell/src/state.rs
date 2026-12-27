@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island, Opens};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -172,6 +172,8 @@ pub enum Act {
     None,
     Open(What),
     Toggle(What),
+    /// The Start of somebody else.
+    Start(Opens),
     Close,
     App(String),
     Windows(String),
@@ -635,6 +637,9 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    pub fn raycast(&self) -> Option<&os::apps::App> {
+        self.apps.iter().find(|a| a.name == "Raycast")
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

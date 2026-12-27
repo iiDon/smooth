@@ -17,6 +17,10 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// What comes when Start is asked for: ours, Raycast, or the one of Windows.
+    Opens { Smooth, Raycast, Windows }
+);
+choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
     AppsOn { Everywhere, MainAndOwn, Own }
@@ -159,7 +163,12 @@ pub struct General {
     pub name: String,
     pub size: Size,
     pub replace_taskbar: bool,
+    /// Win together with another key.
     pub win_key: bool,
+    /// Win on its own. Raycast listens for it by itself, so for that one it is enough to keep out of the way.
+    pub win_opens: Opens,
+    /// A click on the mark of Start.
+    pub start_opens: Opens,
     pub alt_tab: bool,
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
@@ -349,6 +358,8 @@ impl Default for General {
             size: Size::Normal,
             replace_taskbar: true,
             win_key: true,
+            win_opens: Opens::Smooth,
+            start_opens: Opens::Smooth,
             alt_tab: true,
             media_keys: true,
             clips_key: true,

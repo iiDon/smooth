@@ -372,8 +372,16 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Keys => {
+            l.section(tr("Start"));
+            let opens = |now: Opens, to: fn(&mut Config, Opens)| -> Vec<(String, bool, Act)> {
+                let all = [("Smooth", Opens::Smooth), ("Raycast", Opens::Raycast), ("Windows", Opens::Windows)];
+                let there = all.into_iter().filter(|(_, o)| *o != Opens::Raycast || now == *o || st.raycast().is_some());
+                there.map(|(n, o)| (n.to_string(), now == o, Act::Set(Rc::new(move |c: &mut Config| to(c, o))))).collect()
+            };
+            l.choose("Click on the Start mark", "The first icon among the apps", &opens(cfg.general.start_opens, |c, o| c.general.start_opens = o));
+            l.choose("Windows key on its own", "Raycast also needs it as its hotkey", &opens(cfg.general.win_opens, |c, o| c.general.win_opens = o));
             l.section(tr("Taken over from Windows"));
-            l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
+            l.toggle("Windows key with others", "Win+1–9, Win+A, Win+N, Win+B, Win+S", cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
             l.toggle(
