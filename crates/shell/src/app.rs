@@ -1428,7 +1428,9 @@ impl App {
         let mend = |v: &[String]| {
             let mut out: Vec<String> = vec![];
             for p in smooth_core::tasks::mend(v, &st.shortcuts, &apps) {
-                let p = smooth_core::tasks::scripted(&p, &named).map_or(p, |i| named[i].0.to_string());
+                // By its path, or by the program the pinned app stands for.
+                let exe = named.iter().find(|a| a.0 == p).map_or(p.as_str(), |a| a.2);
+                let p = smooth_core::tasks::scripted(exe, &named).map_or_else(|| p.clone(), |i| named[i].0.to_string());
                 if !out.contains(&p) {
                     out.push(p);
                 }
@@ -1464,9 +1466,8 @@ impl App {
         let mut owner = HashMap::new();
         for w in &list {
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
-            let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
-            let script = || smooth_core::tasks::scripted(&w.exe, &named).map(|i| named[i].0.to_string());
-            let id = own.or_else(app).or_else(script).unwrap_or_else(|| {
+            let app = || smooth_core::tasks::belongs(&w.aumid, &w.exe, &named).map(|i| named[i].0.to_string());
+            let id = own.or_else(app).unwrap_or_else(|| {
                 // A pinned program that is not in the app list goes by its path.
                 match (w.exe.as_str(), w.aumid.as_str()) {
                     ("", "") => format!("{}{}", smooth_core::tasks::NAMELESS, w.pid),

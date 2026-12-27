@@ -131,6 +131,18 @@ pub fn scripted(exe: &str, apps: &[(&str, &str, &str)]) -> Option<usize> {
     apps.iter().position(|a| script(a) && a.1.to_lowercase() == name)
 }
 
+/// The app a window or a pin belongs to. A program may put a shortcut to itself next to the script that is meant to start
+/// it. Then there are two apps for it, and the script is the one that was made on purpose. `apps` are
+/// `(id, name, program behind the shortcut)`.
+pub fn belongs(aumid: &str, exe: &str, apps: &[(&str, &str, &str)]) -> Option<usize> {
+    let plain: Vec<(&str, &str)> = apps.iter().map(|a| (a.0, a.2)).collect();
+    if aumid.is_empty() {
+        scripted(exe, apps).or_else(|| match_app(aumid, exe, &plain))
+    } else {
+        match_app(aumid, exe, &plain).or_else(|| scripted(exe, apps))
+    }
+}
+
 /// Which task owns a media session? Each window supplies (task, app id, executable).
 /// Some players publish only a file name. Two browser profiles can share that file.
 pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a str, &'a str)> + Clone) -> Option<&'a str> {
@@ -280,6 +292,16 @@ mod tests {
         assert_eq!((scripted("", &apps), scripted("My App", &apps)), (None, None));
         let dropped = [("Pack!App", "My App", ""), ("Auto.1", "My App", "")];
         assert_eq!(scripted(r"C:\P\My App\v2\My App.exe", &dropped), Some(1));
+    }
+    #[test]
+    fn a_script_comes_before_the_shortcut_a_program_made_for_itself() {
+        let exe = r"C:\P\My App\v2\My App.exe";
+        let apps = [("my.app", "My App (Beta)", exe), ("Auto.1", "My App", ""), ("Edge", "Edge", r"C:\Edge\msedge.exe")];
+        assert_eq!(belongs("", exe, &apps), Some(1));
+        assert_eq!(belongs("my.app", exe, &apps), Some(0), "a window that says so itself");
+        assert_eq!(belongs("", r"C:\Edge\msedge.exe", &apps), Some(2));
+        assert_eq!(belongs("", exe, &apps[..1]), Some(0), "without the script the shortcut will do");
+        assert_eq!(belongs("", r"C:\none.exe", &apps), None);
     }
     #[test]
     fn pins_that_cannot_be_started_are_exchanged() {
