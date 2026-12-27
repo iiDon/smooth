@@ -1,6 +1,7 @@
 //! Alt+Tab: live pictures of every window, numbered, filtered by typing.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::Switcher;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 
@@ -30,8 +31,41 @@ fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
     ((i % cols) as f32 + free as f32 / 2.0, row as f32)
 }
 
+/// One row of apps, as on a Mac: how wide a place in it is.
+fn place(n: usize, ctx: Ctx) -> f32 {
+    ((ctx.w * 0.92 - 2.0 * PAD) / n.max(1) as f32).min(112.0)
+}
+const NAME: f32 = 30.0;
+
+fn apps(ui: &mut Ui, a: smooth_core::Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let w = place(st.switch.len(), ui.ctx);
+    let left = a.cx() - w * st.switch.len() as f32 / 2.0;
+    for (i, hwnd) in st.switch.iter().enumerate() {
+        let id = st.owner.get(hwnd).cloned().unwrap_or_default();
+        let name = st.app_name(&id);
+        let r = rect(left + i as f32 * w, a.y, w, w);
+        let on = i == st.selected;
+        if on {
+            ui.p.fill(r.inset(w * 0.02, w * 0.02), w * 0.2, c.raised);
+            // The name may be wider than the icon, but it stays in the panel.
+            let wide = (ui.p.measure(&name, 14.0, 600) + 8.0).min(a.w);
+            let x = (r.cx() - wide / 2.0).clamp(a.x, a.right() - wide);
+            ui.center(&name, rect(x, r.bottom() + 4.0, wide, NAME - 8.0), 14.0, 600, c.text);
+        }
+        let s = ui.spot(r, &name, w * 0.2, Act::Window(*hwnd));
+        s.role = Role::Radio(on);
+        s.glow = None;
+        ui.picture(&IconRef::App(id), r.center(w * 0.76, w * 0.76));
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.switch.len();
+    if n > 0 && st.cfg.general.switcher == Switcher::Mac {
+        let w = place(n, ctx);
+        return ((n as f32 * w + 2.0 * PAD).max(240.0), w + NAME + 2.0 * PAD);
+    }
     let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
     if n == 0 {
         return (380.0, 130.0 + filter);
@@ -51,6 +85,9 @@ pub fn draw(ui: &mut Ui) {
     }
     if st.switch.is_empty() {
         return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+    }
+    if st.cfg.general.switcher == Switcher::Mac {
+        return apps(ui, a);
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
@@ -111,6 +148,21 @@ mod tests {
         })
         .unwrap();
         assert_eq!(shown, [1, 2]);
+    }
+
+    #[test]
+    fn apps_stand_in_one_row() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.cfg.general.switcher = Switcher::Mac;
+        for (w, h) in [(1920.0, 1080.0), (1080.0, 1920.0)] {
+            let ctx = Ctx { apps: 0, monitor: 0, w, h };
+            for n in 1..40 {
+                st.switch = (0..n).collect();
+                let s = size(&st, ctx);
+                assert!(s.0 <= w && s.1 <= 112.0 + NAME + 2.0 * PAD, "{n} on {w}x{h}: {s:?}");
+            }
+        }
     }
 
     #[test]

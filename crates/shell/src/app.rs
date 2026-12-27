@@ -1243,7 +1243,12 @@ impl App {
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
-        let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
+        let px = match self.st.cfg.general.switcher {
+            // Its icons are the biggest there are.
+            smooth_core::config::Switcher::Mac => 128,
+            _ if self.screens.iter().any(|s| s.scale > 1.55) => 96,
+            _ => 64,
+        };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
         }
@@ -2151,7 +2156,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        if was.general.size != now.general.size || was.general.switcher != now.general.switcher || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.

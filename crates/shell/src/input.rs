@@ -1078,7 +1078,13 @@ impl App {
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
                     self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+                    self.switch_all = if self.mac() {
+                        let st = &self.st;
+                        let all: Vec<_> = st.wins.iter().map(|w| (w.hwnd, st.owner.get(&w.hwnd).map_or("", |o| o.as_str()), w.minimized)).collect();
+                        smooth_core::tasks::one_each(&all)
+                    } else {
+                        self.st.wins.iter().map(|w| w.hwnd).collect()
+                    };
                     self.st.switch = self.switch_all.clone();
                     self.st.selected = 0;
                     self.st.drafts.remove(&Field::Filter);
@@ -1093,7 +1099,7 @@ impl App {
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
-                    wins::activate(h);
+                    self.switch_to(h);
                 }
             }
         }
@@ -1121,6 +1127,41 @@ impl App {
         util::thread("open", move || {
             util::run(program, "", false);
         });
+    }
+    /// Does Alt+Tab show apps instead of windows?
+    fn mac(&self) -> bool {
+        self.st.cfg.general.switcher == smooth_core::config::Switcher::Mac
+    }
+    /// All windows of the app that `h` belongs to, front to back.
+    fn siblings(&self, h: isize) -> Vec<isize> {
+        let id = self.st.owner.get(&h);
+        self.st.wins.iter().map(|w| w.hwnd).filter(|w| *w == h || id.is_some() && self.st.owner.get(w) == id).collect()
+    }
+    /// Go to a window that was chosen in the switcher. On a Mac the whole app comes forward.
+    pub fn switch_to(&mut self, h: isize) {
+        if self.mac() {
+            wins::activate_all(h, &self.siblings(h));
+        } else {
+            wins::activate(h);
+        }
+    }
+    /// The keys a Mac has in its switcher; everything else does nothing there.
+    fn mac_key(&mut self, k: VIRTUAL_KEY) {
+        let Some(h) = self.st.switch.get(self.st.selected).copied() else { return };
+        match k {
+            VK_OEM_3 => self.choose(-1),
+            VK_H => self.siblings(h).into_iter().for_each(wins::minimize),
+            VK_Q | VK_DELETE => {
+                let all = self.siblings(h);
+                all.iter().for_each(|w| wins::close(*w));
+                self.st.switch.retain(|x| *x != h);
+                self.switch_all.retain(|x| *x != h);
+                self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+                self.dirty |= topic::ALL;
+                self.after(Tick::Windows, 200);
+            }
+            _ => {}
+        }
     }
     fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();
@@ -1153,6 +1194,8 @@ impl App {
             VK_ESCAPE => return self.end_switch(true),
             VK_LEFT => return self.choose(-1),
             VK_RIGHT => return self.choose(1),
+            VK_RETURN => return self.key(keys::Key::SwitchDone),
+            _ if self.mac() => return self.mac_key(k),
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
@@ -1165,7 +1208,6 @@ impl App {
                 }
                 return;
             }
-            VK_RETURN => return self.key(keys::Key::SwitchDone),
             VIRTUAL_KEY(0x31..=0x39) if !filter => {
                 let i = (k.0 - VK_1.0) as usize;
                 if i < self.st.switch.len() {

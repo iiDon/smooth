@@ -134,8 +134,13 @@ impl App {
                 }
             }
             Act::Window(h) => {
+                let switching = self.panel() == Some(&What::Switcher);
                 self.close(false);
-                wins::activate(h);
+                if switching {
+                    self.switch_to(h);
+                } else {
+                    wins::activate(h);
+                }
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::CloseWindow(h) => {

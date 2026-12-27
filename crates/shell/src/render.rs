@@ -151,6 +151,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "switcher" => What::Switcher,
+        "switcher-mac" => {
+            st.cfg.general.switcher = smooth_core::config::Switcher::Mac;
+            let all: Vec<_> = st.wins.iter().map(|w| (w.hwnd, st.owner.get(&w.hwnd).map_or("", |o| o.as_str()), w.minimized)).collect();
+            st.switch = smooth_core::tasks::one_each(&all);
+            st.selected = 1;
+            What::Switcher
+        }
+        "bar-few" => {
+            st.cfg.bar.most_apps = 6;
+            return Some(vec![]);
+        }
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";

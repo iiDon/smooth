@@ -307,6 +307,11 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
+            l.pick(
+                "Most apps on the bar",
+                "The others are behind the arrow at the end",
+                picks!(cfg.bar.most_apps, bar.most_apps; tr("Auto") => 0, "6" => 6, "8" => 8, "10" => 10, "12" => 12, "15" => 15),
+            );
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
@@ -383,6 +388,13 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Taken over from Windows"));
             l.toggle("Windows key with others", "Win+1–9, Win+A, Win+N, Win+B, Win+S", cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
+            if cfg.general.alt_tab {
+                l.pick(
+                    "Alt+Tab shows",
+                    if cfg.general.switcher == Switcher::Mac { "One icon per app. Q quits it, H hides it" } else { "A live picture of every window" },
+                    picks!(cfg.general.switcher, general.switcher; "Windows" => Switcher::Windows, "Apps, as on a Mac" => Switcher::Mac),
+                );
+            }
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
             l.toggle(
                 "Win+V",

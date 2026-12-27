@@ -27,6 +27,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
+        let most = st.cfg.bar.most_apps;
+        if most > 0 && n > most {
+            // It is meant to be so few, so nothing has to go for the others.
+            ctx.apps = ctx.apps.min(most);
+            if ctx.apps == most && room >= least {
+                break;
+            }
+        }
         if ctx.apps >= n.min(4) && room >= least {
             break;
         }
@@ -222,6 +230,19 @@ mod tests {
         let w = before.last().unwrap().1.right() - before[0].1.x + 2.0 * MARGIN + GAP + bar::H;
         let v = islands(&st, &sh, &mut screen(w, 864.0).0, None);
         assert_eq!(v[v.len() - 2].1.right() + GAP, v[v.len() - 1].1.x);
+    }
+    #[test]
+    fn no_more_apps_than_wanted() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.tasks = (0..12).map(|i| smooth_core::tasks::Task { id: format!("a{i}"), windows: vec![], pinned: true }).collect();
+        let all = islands(&st, &sh, &mut ctx, None).len();
+        assert_eq!(ctx.apps, 12);
+        st.cfg.bar.most_apps = 8;
+        assert_eq!((islands(&st, &sh, &mut ctx, None).len(), ctx.apps), (all, 8));
+        st.cfg.bar.most_apps = 12;
+        islands(&st, &sh, &mut ctx, None);
+        assert_eq!(ctx.apps, 12, "no arrow when they all fit");
     }
     #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {

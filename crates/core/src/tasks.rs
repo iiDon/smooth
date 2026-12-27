@@ -43,6 +43,14 @@ pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
     windows.iter().find(|w| **w == active).or(windows.first()).copied()
 }
 
+/// One window for every app, for a switcher that shows apps. `windows` are `(window, app id, minimised)`, front to back:
+/// the apps come in that order, each with the window that was used last, if possible one that can be seen.
+pub fn one_each(windows: &[(isize, &str, bool)]) -> Vec<isize> {
+    let mut seen = std::collections::HashSet::new();
+    let first = windows.iter().filter(|w| seen.insert(w.1));
+    first.map(|f| windows.iter().find(|w| w.1 == f.1 && !w.2).unwrap_or(f).0).collect()
+}
+
 /// What is left of `tasks` for a screen that shows only its own windows. `pins`: whether pinned apps stay without one.
 pub fn only(tasks: &[Task], pins: bool, here: impl Fn(isize) -> bool) -> Vec<Task> {
     let own = tasks.iter().map(|t| Task { id: t.id.clone(), windows: t.windows.iter().copied().filter(|w| here(*w)).collect(), pinned: t.pinned });
@@ -234,6 +242,12 @@ mod tests {
         assert_eq!(there[0].windows, [4], "not the one on the other screen");
         let main = only(&all, true, |h| h == 1);
         assert_eq!((ids(&main).as_str(), main[1].windows.len()), ("abx", 0), "pins stay, without a mark");
+    }
+    #[test]
+    fn a_switcher_of_apps_has_each_once() {
+        let w = [(1, "a", false), (2, "b", true), (3, "a", false), (4, "b", false), (5, "c", true)];
+        assert_eq!(one_each(&w), [1, 4, 5]);
+        assert!(one_each(&[]).is_empty());
     }
     #[test]
     fn a_helper_belongs_to_its_app() {

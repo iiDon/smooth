@@ -17,6 +17,10 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// Alt+Tab: a live picture of every window, or as on a Mac one icon for every app.
+    Switcher { Windows, Mac }
+);
+choice!(
     /// What comes when Start is asked for: ours, Raycast, or the one of Windows.
     Opens { Smooth, Raycast, Windows }
 );
@@ -170,6 +174,7 @@ pub struct General {
     /// A click on the mark of Start.
     pub start_opens: Opens,
     pub alt_tab: bool,
+    pub switcher: Switcher,
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
@@ -226,6 +231,8 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// An arrow that opens the programs in the background, as the taskbar of Windows has.
     pub tray_arrow: bool,
+    /// No more app buttons than this; the others are behind the arrow at their end. 0: as many as there is room for.
+    pub most_apps: usize,
 }
 
 impl Bar {
@@ -361,6 +368,7 @@ impl Default for General {
             win_opens: Opens::Smooth,
             start_opens: Opens::Smooth,
             alt_tab: true,
+            switcher: Switcher::Windows,
             media_keys: true,
             clips_key: true,
             clock: Clock::Auto,
@@ -408,6 +416,7 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             tray_arrow: true,
+            most_apps: 0,
         }
     }
 }

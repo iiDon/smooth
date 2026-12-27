@@ -213,6 +213,18 @@ pub fn activate(h: isize) {
     }
     front(h);
 }
+/// Bring all windows of an app forward, as they were behind each other, and give the keyboard to `h`. Minimised ones stay.
+/// `all` are front to back.
+pub fn activate_all(h: isize, all: &[isize]) {
+    for &o in all.iter().rev().filter(|o| **o != h) {
+        unsafe {
+            if !IsIconic(hwnd(o)).as_bool() {
+                let _ = SetWindowPos(hwnd(o), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
+    }
+    activate(h);
+}
 /// Give it the keyboard, whatever state it is in.
 pub fn front(h: isize) {
     // Bring its open dialog, if there is one.
