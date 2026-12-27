@@ -92,6 +92,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Island::ALL.iter().for_each(|i| st.cfg.bar.resize(*i, i.lengths()[0]));
             return Some(vec![]);
         }
+        "bar-short" => {
+            [Island::Memory, Island::Cpu, Island::Disk].iter().for_each(|i| st.cfg.bar.resize(*i, smooth_core::config::Length::Short));
+            st.cfg.bar.order = vec![Island::Disk, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::System];
+            return Some(vec![]);
+        }
         "bar-wide" => {
             st.monitors = vec![(1, "A".into())];
             st.cfg.bar.app_places.insert("A".into(), 14);

@@ -248,6 +248,21 @@ mod tests {
         }
     }
     #[test]
+    fn meters_are_of_one_width() {
+        use smooth_core::config::Length;
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let all = [Island::Memory, Island::Cpu, Island::Disk];
+        for l in [Length::Icon, Length::Short] {
+            all.iter().for_each(|i| st.cfg.bar.resize(*i, l));
+            for (cpu, used) in [(0.03, 8), (1.0, 2)] {
+                (st.stats.cpu, st.stats.mem_used, st.stats.mem_total) = (cpu, used, 8);
+                let w = all.map(|i| bar::size(&st, &sh, ctx, i).0);
+                assert!(w[0] == w[1] && w[1] == w[2], "{l:?}: {w:?}");
+            }
+        }
+    }
+    #[test]
     fn the_pill_does_not_push_its_neighbours() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);

@@ -219,6 +219,17 @@ fn disk_load(st: &State, d: &smooth_platform::stats::Disk) -> f32 {
     }
 }
 
+/// How full or busy a part of the computer is, and its picture.
+fn meter(st: &State, i: Island) -> Option<(f32, char)> {
+    let s = &st.stats;
+    match i {
+        Island::Memory => Some((if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 }, g::MEMORY)),
+        Island::Cpu => Some((s.cpu, g::CPU)),
+        Island::Disk => Some((s.disks.first().map_or(0.0, |d| disk_load(st, d)), g::DISK)),
+        _ => None,
+    }
+}
+
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
     let c = f.c;
     f.add(24.0, |ui, r| {
@@ -389,13 +400,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         _ => {}
     }
     if length == Length::Icon {
-        let s = &st.stats;
         f.gap((f.h - 24.0) / 2.0);
-        match i {
-            Island::Memory => gauge(f, if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 }, g::MEMORY),
-            Island::Cpu => gauge(f, s.cpu, g::CPU),
-            Island::Disk => gauge(f, s.disks.first().map_or(0.0, |d| disk_load(st, d)), g::DISK),
-            _ => {
+        match meter(st, i) {
+            Some((v, glyph)) => gauge(f, v, glyph),
+            None => {
                 let glyph = match i {
                     Island::Network => g::NETWORK,
                     Island::Github => g::CODE,
@@ -405,6 +413,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         return f.gap((f.h - 24.0) / 2.0);
+    }
+    // The three that measure the computer look alike: a ring, a share, and the same width to the pixel.
+    if let (true, Some((v, glyph))) = (short, meter(st, i)) {
+        f.gap(10.0);
+        gauge(f, v, glyph);
+        f.gap(8.0);
+        f.sized(&percent(v), "100%", 13.0, 600, c.text);
+        return f.gap(12.0);
     }
     f.gap(10.0);
     match i {
@@ -421,8 +437,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Cpu => {
             let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
+            gauge(f, v, g::CPU);
+            f.gap(8.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
             if !short {
                 f.gap(8.0);
