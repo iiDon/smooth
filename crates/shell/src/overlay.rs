@@ -8,6 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::glass::Tip;
 use smooth_compose::parts::{Frame, Lens};
+use smooth_compose::path::Swing;
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::thumbs::Enter;
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
@@ -473,9 +474,10 @@ impl Overlay {
                 What::System(_) => shown.moved.is_none() && p.from != Rect::default(),
                 w => !in_the_middle(w) && p.from != Rect::default(),
             };
-            let (half, round) = if matches!(p.what, What::Tip(_)) { (7.0, 1.5) } else { (13.0, 2.5) };
             let k = cx.scale;
-            points.then(|| Tip { x: (layout::tip(r, p.from.cx(), views::radius(&p.what, r.h) + half) * k).round(), half: (half * k).round(), round: round * k, up: !bottom })
+            let (half, round, flare) = if matches!(p.what, What::Tip(_)) { (7.0, 2.0, 4.0) } else { (13.0, 3.5, 8.0) };
+            let form = Swing { half: half * k, round: round * k, flare: flare * k };
+            points.then(|| Tip { x: (layout::tip(r, p.from.cx(), views::radius(&p.what, r.h) + form.reach() / k) * k).round(), form, up: !bottom })
         };
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         let of_pop = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens_more };

@@ -5,6 +5,7 @@ pub mod gfx;
 pub mod glass;
 pub mod painter;
 pub mod parts;
+pub mod path;
 pub mod play;
 pub mod thumbs;
 

@@ -4,6 +4,7 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
+use crate::path::Swing;
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -86,26 +87,22 @@ pub struct Shape {
     pub radius: f32,
 }
 
-/// How much clearer than the rest of the rim the line is around a tip.
-const CLEAR: f32 = 2.4;
+/// What is left of the rim at the lower edge of the glass.
+const EVEN: f32 = 0.3;
+/// How much clearer than the rim of the glass the line is at the very point of a tip.
+const CLEAR: f32 = 3.0;
+/// How much of the colour of text the point takes on, so that it shows on a dark desktop too.
+const GLOW: f32 = 0.16;
 /// The tip on an edge of the glass that points at what it belongs to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tip {
     /// Where it points, in pixels of the overlay.
     pub x: f32,
-    /// Half as wide as it is where it leaves the glass.
-    pub half: f32,
-    pub round: f32,
+    pub form: Swing,
     /// On the upper edge rather than the lower one.
     pub up: bool,
 }
-impl Tip {
-    /// How far it stands out. The rounding takes a little of the corner.
-    fn depth(&self) -> f32 {
-        (self.half - self.round * (std::f32::consts::SQRT_2 - 1.0)).ceil()
-    }
-}
-/// A square standing on its corner, of which only what is beyond the edge is seen.
+/// The edge itself swings out: it starts and ends as the very line and colour of the glass.
 struct Tail {
     tip: Tip,
     root: ContainerVisual,
@@ -236,9 +233,6 @@ impl Glass {
         if !stays {
             if let Some(t) = self.tail.take() {
                 self.root.Children()?.Remove(&t.root)?;
-                if let Some((_, p)) = &*self.look.borrow() {
-                    self.line((p.rim, p.rim.alpha(p.rim.a * 0.3)))?;
-                }
             }
         }
         let Some(tip) = tip else { return Ok(()) };
@@ -252,37 +246,22 @@ impl Glass {
             return Ok(());
         }
         let c = &self.gfx.compositor;
-        let (half, depth) = (tip.half, tip.depth());
-        // One pixel lies on the glass and covers its rim there.
+        let (half, depth) = (tip.form.reach(), tip.form.depth());
+        // One pixel lies on the glass and takes the place of its rim there.
         let size = Vector2 { X: half * 2.0, Y: depth + 1.0 };
-        let middle = Vector2 { X: half, Y: if tip.up { depth } else { 1.0 } };
-        let side = half * std::f32::consts::SQRT_2;
-        let square = |inset: f32| -> Result<CompositionRoundedRectangleGeometry> {
-            let g = c.CreateRoundedRectangleGeometry()?;
-            g.SetOffset(Vector2 { X: middle.X - side / 2.0 + inset, Y: middle.Y - side / 2.0 + inset })?;
-            g.SetSize(Vector2 { X: side - inset * 2.0, Y: side - inset * 2.0 })?;
-            g.SetCornerRadius(Vector2 { X: tip.round, Y: tip.round })?;
-            Ok(g)
-        };
         let root = c.CreateContainerVisual()?;
         root.SetSize(size)?;
-        root.SetClip(&c.CreateInsetClip()?)?;
         let y = if tip.up { format!("g.py - g.h * g.ay - {depth}") } else { "g.py + g.h * (1 - g.ay) - 1".to_string() };
         root.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3(g.tx - {half}, {y}, 0)")))?)?;
         let body = c.CreateContainerVisual()?;
         body.SetSize(size)?;
-        let clip = c.CreateGeometricClipWithGeometry(&square(0.0)?)?;
-        clip.SetCenterPoint(middle)?;
-        clip.SetRotationAngleInDegrees(45.0)?;
-        body.SetClip(&clip)?;
+        body.SetClip(&c.CreateGeometricClipWithGeometry(&tip.form.geometry(&self.gfx, 0.0, tip.up, true)?)?)?;
         let (backdrop, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
         for v in [&backdrop, &tint] {
             v.SetSize(size)?;
             body.Children()?.InsertAtTop(v)?;
         }
-        let line = c.CreateSpriteShapeWithGeometry(&square(0.5)?)?;
-        line.SetCenterPoint(middle)?;
-        line.SetRotationAngleInDegrees(45.0)?;
+        let line = c.CreateSpriteShapeWithGeometry(&tip.form.geometry(&self.gfx, 0.5, tip.up, false)?)?;
         line.SetStrokeThickness(1.0)?;
         let rim = c.CreateShapeVisual()?;
         rim.SetSize(size)?;
@@ -307,15 +286,25 @@ impl Glass {
             t.backdrop.SetSize(self.rim.Size()?)?;
             t.backdrop.StartAnimation(h!("Offset"), &x)?;
         } else {
-            t.backdrop.SetSize(t.root.Size()?)?;
-            t.backdrop.SetOffset(Vector3::default())?;
+            let (around, size) = (t.tip.form.around(), t.root.Size()?);
+            t.backdrop.SetOffset(Vector3 { X: -around, Y: -around, Z: 0.0 })?;
+            t.backdrop.SetSize(Vector2 { X: size.X + around * 2.0, Y: size.Y + around * 2.0 })?;
         }
-        // On a dark desktop only its line shows where it points, so that is a clear one, and it runs on along the edge.
-        let rim = p.rim.alpha((p.rim.a * CLEAR).min(1.0));
-        self.line(if t.tip.up { (rim, p.rim.alpha(p.rim.a * 0.3)) } else { (p.rim, rim) })?;
-        let tint = if t.tip.up { p.tint.0 } else { p.tint.1 };
-        t.tint.SetBrush(&c.CreateColorBrushWithColor(ui_color(tint))?)?;
-        t.line.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(rim))?)
+        // At the edge it is the glass as it is there; only towards the point it gets clearer.
+        let (tint, rim) = if t.tip.up { (p.tint.0, p.rim) } else { (p.tint.1, p.rim.alpha(p.rim.a * EVEN)) };
+        let depth = t.tip.form.depth();
+        let (edge, point) = if t.tip.up { (depth, 0.0) } else { (1.0, depth + 1.0) };
+        let run = |from: Color, to: Color| -> Result<CompositionLinearGradientBrush> {
+            let b = c.CreateLinearGradientBrush()?;
+            b.SetMappingMode(CompositionMappingMode::Absolute)?;
+            b.SetStartPoint(Vector2 { X: 0.0, Y: edge })?;
+            b.SetEndPoint(Vector2 { X: 0.0, Y: point })?;
+            b.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(from))?)?;
+            b.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(to))?)?;
+            Ok(b)
+        };
+        t.tint.SetBrush(&run(tint, tint.mix(p.text.alpha(tint.a), GLOW))?)?;
+        t.line.SetStrokeBrush(&run(rim, p.rim.alpha((p.rim.a * CLEAR).min(1.0)))?)
     }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
@@ -371,24 +360,18 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
 
-        self.line((p.rim, p.rim.alpha(p.rim.a * 0.3)))?;
+        let rim = c.CreateLinearGradientBrush()?;
+        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * EVEN)))?)?;
+        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
         self.dress()?;
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
-    }
-
-    /// The thin line around it, from its colour at the top to that at the bottom.
-    fn line(&self, (top, bottom): (Color, Color)) -> Result<()> {
-        let c = &self.gfx.compositor;
-        let rim = c.CreateLinearGradientBrush()?;
-        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(top))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(bottom))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)
     }
 
     /// Not glass but the desktop itself: its picture, darkened, without rim and shadow.
