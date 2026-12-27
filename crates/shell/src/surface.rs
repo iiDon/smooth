@@ -537,6 +537,35 @@ impl Page {
         Ok(())
     }
 
+    /// Take a sprite off the page: it grows, lies above the others and from now on goes where the pointer goes.
+    pub fn lift(&mut self, cx: &Cx, key: &str) -> Result<()> {
+        self.held = Some(key.into());
+        if let Some((holder, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) {
+            let kids = self.above.Children()?;
+            kids.Remove(holder)?;
+            kids.InsertAtTop(holder)?;
+            scale(&l.visual, None, 1.55, cx.motion.bounce(), Duration::ZERO)?;
+        }
+        Ok(())
+    }
+    /// Put the middle of a lifted sprite there.
+    pub fn carry_to(&self, key: &str, x: f32, y: f32, k: f32) -> Result<()> {
+        if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
+            glide(&l.0, (x - s.r.w / 2.0) * k, (y - s.r.h / 2.0) * k, None)?;
+        }
+        Ok(())
+    }
+    /// Let it go: it glides to its place, which it may have changed on the way.
+    pub fn land(&mut self, cx: &Cx) -> Result<()> {
+        let Some(key) = self.held.take() else { return Ok(()) };
+        if let Some((l, s)) = self.sprites.get(&key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
+            let r = px(s.r, cx.scale);
+            glide(&l.0, r.x, r.y, cx.motion.panel())?;
+            scale(&l.1.visual, None, 1.0, cx.motion.bounce(), Duration::ZERO)?;
+        }
+        Ok(())
+    }
+
     /// The side of a picture that is towards the edge of the screen.
     fn ground(&self, cx: &Cx, h: f32) -> f32 {
         if cx.st.cfg.bar.edge == Edge::Bottom {

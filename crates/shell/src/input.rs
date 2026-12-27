@@ -42,7 +42,8 @@ pub enum Grab {
     /// The end of an island: where it was taken, and how wide the island was then.
     Length(Island, f32, f32),
     /// A program in the background, being moved among the others.
-    Tray,
+    /// The panel it is on, and how far from its middle it was taken.
+    Tray(Slot, (f32, f32)),
     /// The settings, and where on them the pointer holds.
     Sheet(f32, f32),
     /// A window hanging on the pointer by its picture.
@@ -144,12 +145,15 @@ impl App {
                 };
                 match (slot, drag.clone()) {
                     _ if far > APP_DRAG && tray(self).is_some() => {
-                        let (key, slot, place) = (tray(self), *slot, *place);
+                        let (key, slot, place, px, py) = (tray(self), *slot, *place, *px, *py);
                         self.hide_tip();
+                        let grip = self.screens[n].spot(slot, place).map_or((0.0, 0.0), |(_, r)| (px - r.cx(), py - r.cy()));
                         self.feel(n, slot, place, None);
-                        self.st.tray_held.clone_from(&key);
-                        self.grab = Grab::Tray;
-                        self.drag_tray(n, x, y);
+                        let name = format!("tray:{}", key.as_deref().unwrap_or_default());
+                        self.st.tray_held = key;
+                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.lift(cx, &name));
+                        self.grab = Grab::Tray(slot, grip);
+                        self.drag_tray(n, slot, grip, x, y);
                     }
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
@@ -214,7 +218,10 @@ impl App {
                 let (i, want) = (*i, w + (x - from) * 2.0);
                 self.stretch(n, i, want);
             }
-            Grab::Tray => self.drag_tray(n, x, y),
+            Grab::Tray(slot, grip) => {
+                let (slot, grip) = (*slot, *grip);
+                self.drag_tray(n, slot, grip, x, y);
+            }
             Grab::Sheet(dx, dy) => {
                 (self.shown.moved, self.shown.moving) = (Some((x - dx, y - dy)), true);
                 self.dirty |= topic::PLACE;
@@ -563,7 +570,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
-            Grab::Tray => self.drop_tray(),
+            Grab::Tray(slot, _) => self.drop_tray(slot),
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -598,7 +605,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
-            Grab::Tray => self.drop_tray(),
+            Grab::Tray(slot, _) => self.drop_tray(slot),
             Grab::Text(..) | Grab::Length(..) => {}
         }
     }
@@ -677,18 +684,31 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
-    /// The held program takes the place of the one under the pointer, and the others move up.
-    fn drag_tray(&mut self, n: usize, x: f32, y: f32) {
-        self.dirty |= topic::TRAY;
+    /// The held program follows the pointer. Where it comes close to another one's place it takes that, and the rest move up.
+    fn drag_tray(&mut self, n: usize, slot: Slot, (dx, dy): (f32, f32), x: f32, y: f32) {
         let Some(key) = self.st.tray_held.clone() else { return };
-        let Some((slot, Some(place))) = self.screens[n].hit(&self.st, x, y) else { return };
-        let Some(Act::Tray(i)) = self.screens[n].spot(slot, place).map(|(s, _)| s.act.clone()) else { return };
+        let (cx, cy) = (x - dx, y - dy);
+        let scale = self.screens[n].scale;
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.carry_to(&format!("tray:{key}"), cx - s.rect.x, cy - s.rect.y, scale));
+        let Some(s) = self.screens[n].surface(slot) else { return };
+        let places = s.page.out.spots.iter().filter_map(|p| match p.act {
+            Act::Tray(i) => Some((i, (p.r.cx() + s.rect.x - cx).hypot(p.r.cy() + s.rect.y - cy))),
+            _ => None,
+        });
+        // Not before it is well over the other place, or two of them would swap back and forth.
+        let Some((i, _)) = places.filter(|p| p.1 < 17.0).min_by(|a, b| a.1.total_cmp(&b.1)) else { return };
         let Some(to) = self.st.tray.get(i).map(|t| t.pin_key.clone()).filter(|k| *k != key && !k.is_empty()) else { return };
         let shown: Vec<String> = crate::views::quick::tray(&self.st).into_iter().map(|i| self.st.tray[i].pin_key.clone()).collect();
-        self.set(|c| c.bar.move_tray(&shown, &key, &to));
+        self.st.cfg.bar.move_tray(&shown, &key, &to);
+        self.dirty |= topic::TRAY;
     }
-    fn drop_tray(&mut self) {
+    fn drop_tray(&mut self, slot: Slot) {
         self.st.tray_held = None;
+        for s in &mut self.screens {
+            let _ = s.with(&self.st, self.motion, slot, |cx, s| s.page.land(cx));
+        }
+        // Written down once, at the end.
+        self.keep_settings();
         self.dirty |= topic::TRAY;
     }
     /// Give an island the length that comes closest to that width.

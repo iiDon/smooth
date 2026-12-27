@@ -2177,6 +2177,11 @@ impl App {
 
     // Settings and files.
 
+    /// Write the settings down soon, after a change that needs nothing else.
+    pub fn keep_settings(&mut self) {
+        self.unsaved.config = true;
+        self.after(Tick::Save, 400);
+    }
     /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();

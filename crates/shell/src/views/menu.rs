@@ -84,7 +84,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::Island(x) => {
-            use smooth_core::config::{Bar, Config, Island};
+            use smooth_core::config::{Align, Bar, Config, Island};
             let x = *x;
             let bar = &st.cfg.bar;
             let set = |f: Box<dyn Fn(&mut Config)>| Act::Set(std::rc::Rc::from(f));
@@ -108,6 +108,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 ));
                 if places > 0 {
                     v.push(line(true, &format!("Always {places} places on this screen"), Act::None));
+                    v.push(None);
+                    for (label, to) in [("Apps in the middle", Align::Middle), ("Apps on the left", Align::Left)] {
+                        v.push(line(bar.apps_align == to, label, set(Box::new(move |c| c.bar.apps_align = to))));
+                    }
                 }
             }
             if Bar::can_choose_screen(x) && st.monitors.len() > 1 {

@@ -32,15 +32,26 @@ pub(super) fn toggle_pin(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
 }
 
+/// What the picture of a program in the background is called, wherever it is in the list.
+pub fn tray_key(st: &State, i: usize) -> String {
+    match st.tray[i].pin_key.as_str() {
+        "" => format!("tray:{i}"),
+        k => format!("tray:{k}"),
+    }
+}
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let tip = tray_label(ui.st, i);
-    if ui.st.tray_held.as_ref().is_some_and(|k| *k == ui.st.tray[i].pin_key) {
-        ui.p.fill(q, 11.0, ui.c.accent.alpha(0.3));
-    }
+    // A picture of its own, so that it can be lifted and the others glide out of its way.
+    let picture = format!("tray:{i}");
+    let own = ui.st.icon(&picture).map(|b| (b, tray_key(ui.st, i)));
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
-    ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+    s.pic = own.as_ref().map(|o| o.1.clone());
+    match own {
+        Some((b, key)) => ui.out.sprites.push(Sprite { key, r: q.center(16.0, 16.0), draw: Drawn::Icon(b, 1.0), magnify: false }),
+        None => ui.picture(&IconRef::File(picture), q.center(16.0, 16.0)),
+    }
 }
 fn tray_grid(ui: &mut Ui, a: &mut Rect, icons: &[usize]) {
     for row in icons.chunks(TRAY_COLS) {

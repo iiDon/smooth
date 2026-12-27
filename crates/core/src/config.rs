@@ -17,6 +17,10 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// Where the apps stand if they have more places than they need.
+    Align { Middle, Left }
+);
+choice!(
     /// How much of itself an island shows. An icon alone tells the rest when it is pointed at.
     Length { Full, Icon, Short, Long }
 );
@@ -247,6 +251,7 @@ pub struct Bar {
     /// How many places the apps have on a screen, by its name. An empty place is there for the next app, so nothing
     /// moves when one is opened; what does not fit is behind the arrow. Without a number there are as many as needed.
     pub app_places: BTreeMap<String, usize>,
+    pub apps_align: Align,
     /// Islands that are not on every screen: `MAIN`, or what Windows calls the screen.
     pub screens: BTreeMap<Island, String>,
     /// The user's arrangement of the programs in the background, by the keys they are pinned with.
@@ -468,6 +473,7 @@ impl Default for Bar {
             tray_pins: vec![],
             tray_arrow: true,
             app_places: BTreeMap::new(),
+            apps_align: Align::Middle,
             screens: BTreeMap::new(),
             tray_order: vec![],
         }

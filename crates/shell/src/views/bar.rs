@@ -633,7 +633,14 @@ pub fn app_button(ui: &mut Ui, t: &smooth_core::tasks::Task, r: Rect) {
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
-    f.gap(5.0);
+    let tasks = st.tasks_on(ctx.monitor);
+    let n = tasks.len().min(ctx.apps);
+    let empty = SLOT * ctx.places.saturating_sub(n + (n < tasks.len()) as usize) as f32;
+    let before = match st.cfg.bar.apps_align {
+        smooth_core::config::Align::Middle => (empty / 2.0).floor(),
+        smooth_core::config::Align::Left => 0.0,
+    };
+    f.gap(5.0 + before);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
@@ -645,8 +652,6 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
-    let tasks = st.tasks_on(ctx.monitor);
-    let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
         f.add(SLOT, |ui, r| app_button(ui, t, r));
     }
@@ -658,8 +663,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = Some(format!("{}: {}", tr("More apps"), tasks.len() - n));
         });
     }
-    f.gap(SLOT * ctx.places.saturating_sub(n + (n < tasks.len()) as usize) as f32);
-    f.gap(5.0);
+    f.gap(empty - before + 5.0);
 }
 
 /// What an agent is up to.
