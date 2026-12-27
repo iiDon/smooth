@@ -65,6 +65,11 @@ pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::System(_) | What::Edit | What::Welcome(_) | What::Switcher)
 }
 
+/// Can be dragged around by any empty part of it.
+pub fn movable(w: &What) -> bool {
+    matches!(w, What::Settings(_) | What::System(_) | What::Edit)
+}
+
 /// How much of the bar a screen shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -116,6 +121,9 @@ pub struct Shown {
     pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
+    /// Where the user has dragged the settings to, and whether they are still on the pointer.
+    pub moved: Option<(f32, f32)>,
+    pub moving: bool,
     pub cargo: Option<Cargo>,
 }
 
@@ -423,7 +431,12 @@ impl Overlay {
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
+            if let Some((x, y)) = shown.moved.filter(|_| movable(&p.what)) {
+                return layout::on_screen(cx.ctx, x, y, s);
+            }
             match &p.what {
+                // Over the button it belongs to.
+                What::System(_) => layout::popover(st, cx.ctx, p.from, s),
                 What::Edit => layout::popover(st, cx.ctx, rect(cx.ctx.w / 2.0, 0.0, 0.0, 0.0), s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
@@ -438,7 +451,7 @@ impl Overlay {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
+                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what || shown.moving && movable(&p.what);
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;

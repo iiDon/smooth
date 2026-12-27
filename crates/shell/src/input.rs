@@ -41,6 +41,8 @@ pub enum Grab {
     Island(Island),
     /// The end of an island: where it was taken, and how wide the island was then.
     Length(Island, f32, f32),
+    /// The settings, and where on them the pointer holds.
+    Sheet(f32, f32),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -182,6 +184,10 @@ impl App {
                 // The row stays in the middle, so an island grows to both sides.
                 let (i, want) = (*i, w + (x - from) * 2.0);
                 self.stretch(n, i, want);
+            }
+            Grab::Sheet(dx, dy) => {
+                (self.shown.moved, self.shown.moving) = (Some((x - dx, y - dy)), true);
+                self.dirty |= topic::PLACE;
             }
             Grab::Window => {}
         }
@@ -367,6 +373,14 @@ impl App {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
             } else {
                 self.set_field(self.home_field());
+                let at = self.screens[n].surface(Slot::Sheet).map(|s| s.rect);
+                if let (Slot::Sheet, Button::Left, Some(r), true) = (slot, button, at, self.panel().is_some_and(crate::overlay::movable)) {
+                    if wins::foreground() != h {
+                        self.keep_open(h);
+                    }
+                    win::capture(Some(h));
+                    self.grab = Grab::Sheet(x - r.x, y - r.y);
+                }
             }
             return;
         };
@@ -487,6 +501,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Sheet(..) => self.shown.moving = false,
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -519,6 +534,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Sheet(..) => self.shown.moving = false,
             Grab::Text(..) | Grab::Length(..) => {}
         }
     }

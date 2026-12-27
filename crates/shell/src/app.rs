@@ -745,7 +745,7 @@ impl App {
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                if !on && !self.soft && here(&self.shown.panel) && (!self.panel().is_some_and(in_the_middle) || matches!(self.panel(), Some(What::System(_))) && self.shown.moved.is_none()) {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
@@ -1655,6 +1655,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
+            What::System(_) => Island::System,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
@@ -1677,6 +1678,10 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
+        // Another page of the same panel stays where the panel was put.
+        if self.panel().is_none_or(|p| std::mem::discriminant(p) != std::mem::discriminant(&what)) {
+            self.shown.moved = None;
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;

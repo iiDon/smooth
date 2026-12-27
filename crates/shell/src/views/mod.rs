@@ -44,6 +44,8 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    /// Something has only moved, so nothing has to be painted.
+    pub const PLACE: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 
