@@ -190,6 +190,8 @@ pub struct App {
     pub key_used: bool,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    /// Ending only to make room for another copy.
+    swap: bool,
     /// Whose keyboard it was before a panel took it.
     pub before: isize,
     active: bool,
@@ -303,6 +305,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            swap: false,
             before: 0,
             passing: None,
             active: false,
@@ -819,6 +822,11 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Call(Call::Swap) => {
+                self.swap = true;
+                self.keep_timer();
+                self.quit();
+            }
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
@@ -2262,6 +2270,10 @@ impl App {
         keys::stop();
         tray::stop();
         self.screens.clear();
+        if self.swap && !self.run.trial {
+            // The guard sees by this that somebody is to come, and gives the taskbar back if nobody does.
+            std::process::exit(crate::guard::SWAP as i32);
+        }
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
         }

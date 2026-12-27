@@ -10,6 +10,10 @@ use windows::Win32::System::Threading::*;
 
 /// What a program that has panicked ends with.
 pub const PANIC: u32 = 101;
+/// And one that makes room for another copy.
+pub const SWAP: u32 = 77;
+/// How long that one may take to come.
+const COMING: Duration = Duration::from_secs(12);
 
 fn spawn(how: &str, pid: u32) {
     if let Ok(exe) = std::env::current_exe() {
@@ -41,6 +45,12 @@ pub fn watch(pid: u32) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    if code.0 == SWAP {
+        let since = std::time::Instant::now();
+        while !running() && since.elapsed() < COMING {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         taskbar::restore();

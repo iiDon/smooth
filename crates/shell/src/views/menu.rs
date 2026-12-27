@@ -83,6 +83,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
+        Menu::Quit => {
+            let first = Item { glyph: QUESTION, label: "Quit Smooth?".into(), act: Act::None, bad: false };
+            vec![Some(first), None, bad(g::CLOSE, tr("Quit"), Act::Quit), i(g::BACK, tr("Cancel"), Act::None)]
+        }
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
@@ -99,7 +103,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
                 None,
-                i(g::CLOSE, tr("Quit"), Act::Quit),
+                i(g::CLOSE, tr("Quit"), Act::Open(What::Menu(Menu::Quit))),
             ]);
             v
         }

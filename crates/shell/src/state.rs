@@ -71,6 +71,8 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    /// Asks first: it is close to the other lines, and takes the bar away.
+    Quit,
     Power,
     /// The languages to choose from.
     Language,
