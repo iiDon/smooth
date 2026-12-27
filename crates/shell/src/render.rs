@@ -83,6 +83,18 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+fn arabic(st: &mut State, name: &str) {
+    // `-1105` is a time of day.
+    if let Some(t) = name.split('-').find_map(|p| (p.len() == 4).then(|| p.parse::<i64>().ok()).flatten()) {
+        st.now = Date::of(st.now).at(t / 100 * 60 + t % 100);
+    }
+    if name.ends_with("-ar") {
+        st.cfg.prayer.names = smooth_core::config::PrayerNames::Arabic;
+    }
+    st.cfg.bar.show(Island::Prayer, true);
+    st.count_prayers();
+}
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
@@ -104,6 +116,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.resize(Island::Pill, smooth_core::config::Length::Icon);
             return Some(vec![]);
         }
+        // Such as `bar-prayer-long` and `bar-prayer-full-ar`.
+        n if n.starts_with("bar-prayer-") => {
+            let l = Island::Prayer.lengths().iter().find(|l| n.contains(&format!("{l:?}").to_lowercase()))?;
+            st.cfg.bar.order = vec![Island::Prayer, Island::Disk, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::System];
+            [Island::Memory, Island::Disk].iter().for_each(|i| st.cfg.bar.resize(*i, smooth_core::config::Length::Short));
+            st.cfg.bar.resize(Island::Prayer, *l);
+            arabic(st, n);
+            return Some(vec![]);
+        }
+        n if n.starts_with("prayer") => {
+            arabic(st, n);
+            What::Widget(Island::Prayer)
+        }
+        "menu-method" => What::Menu(Menu::Method),
         "bar-edit" => {
             st.editing = true;
             return Some(vec![]);
@@ -272,7 +298,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
-            Some(("settings", p)) => What::Settings(page(p)?),
+            Some(("settings", p)) => {
+                st.cfg.bar.show(Island::Prayer, true);
+                What::Settings(page(p)?)
+            }
             Some(("system", "wifi")) => {
                 st.net.wifi = Some(true);
                 st.wifi_ask = st.net.networks.iter().find(|w| !w.connected).map(|w| w.ssid.clone());
@@ -556,6 +585,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::System, Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
+    cfg.prayer.found = Some((24.71, 46.68));
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });

@@ -25,6 +25,7 @@ fn glyph(i: Island) -> char {
         Island::Ai => g::BOLT,
         Island::Github => g::CODE,
         Island::ScreenTime => g::CLOCK,
+        Island::Prayer => g::MOSQUE,
         Island::Wallpaper => g::PICTURE,
         Island::ShowDesktop => g::SCREEN,
         Island::System => g::SETTINGS,

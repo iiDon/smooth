@@ -5,10 +5,11 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island, Length, Opens};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island, Length, Opens, PrayerNames, PrayerShows};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::prayer::{self, Between, Prayer, Tells};
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
@@ -76,6 +77,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop | Island::System => Some(s.label.clone()),
+            Island::Prayer => (st.cfg.bar.length(i) != Length::Long).then(|| s.detail.clone()),
             _ if st.cfg.bar.length(i) == Length::Icon => Some(if s.detail.is_empty() { s.label.clone() } else { format!("{}: {}", s.label, s.detail) }),
             _ => None,
         };
@@ -127,6 +129,16 @@ fn detail(st: &State, i: Island) -> String {
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
+        Island::Prayer => match prayers(st) {
+            Some(b) => {
+                let arabic = st.cfg.prayer.names == PrayerNames::Arabic;
+                let say = |t, at| prayer::sentence(t, &st.cfg.prayer, prayer::friday(at));
+                let mark = if arabic { "، " } else { ", " };
+
+                say(Tells::Next(b.next.0, b.left), b.next.1) + mark + &say(Tells::Since(b.last.0, b.since), b.last.1)
+            }
+            None => "Choose where you are".into(),
+        },
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Github => format!("{} {}", st.github.iter().find(|d| d.0 == Date::of(st.now)).map_or(0, |d| d.2), tr("today")),
         _ => String::new(),
@@ -165,6 +177,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
+        Island::Prayer if st.prayer.is_none() => Some(("Prayer times".into(), Act::Open(What::Settings(Page::Prayer)))),
+        Island::Prayer => Some(("Prayer times".into(), Act::Toggle(What::Widget(i)))),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::System => Some((super::settings::island_name(i).into(), Act::Open(What::Menu(Menu::Hub)))),
@@ -236,6 +250,115 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
         ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
+}
+
+pub fn prayers(st: &State) -> Option<Between> {
+    st.prayer.as_ref()?.between(st.now)
+}
+/// Green for a while after the call, and a warning when the next one is close.
+pub fn prayer_color(st: &State, c: &Palette, b: &Between) -> Color {
+    match prayer::tells(b, &st.cfg.prayer) {
+        Tells::Since(..) if st.cfg.prayer.shows == PrayerShows::Both => c.good,
+        _ if b.left <= 10 * 60 => c.warn,
+        _ => c.accent,
+    }
+}
+
+/// A piece of text, and the longest it gets while the same prayer is meant.
+type Word = (String, String, f32, u16, Color);
+fn prayer_words(st: &State, c: &Palette, t: Tells, friday: bool, name: bool) -> Vec<Word> {
+    let cfg = &st.cfg.prayer;
+    // The longest time to wait is the one from Isha to Fajr.
+    let (p, value, like) = match t {
+        Tells::Next(p, s) => (p, prayer::length(s, cfg.names), prayer::length(10 * 3600 + 58 * 60, cfg.names)),
+        Tells::Since(p, s) => {
+            let most = if cfg.shows == PrayerShows::Both && st.cfg.bar.length(Island::Prayer) != Length::Long { cfg.count_up.min(58) * 60 } else { 10 * 3600 + 58 * 60 };
+            (p, prayer::ago(s, cfg.names), prayer::ago(most, cfg.names))
+        }
+    };
+    // The Arabic letters are smaller for their size.
+    let (big, small) = if cfg.names == PrayerNames::Arabic { (14.0, 13.5) } else { (13.0, 12.5) };
+    let mut v = vec![(value, like, big, 600, c.text)];
+    if name {
+        let n = p.name(cfg.names, friday).to_string();
+        v.insert(0, (n.clone(), n, small, 400, c.dim));
+    }
+    v
+}
+const WORD_GAP: f32 = 5.0;
+
+/// A ring that fills from one call to prayer to the next, and as many words as wanted. The island is always as wide
+/// as its longest text, so nothing beside it moves.
+fn prayer_island(f: &mut Flow, st: &State, length: Length) {
+    let (c, sh) = (f.c, f.sh);
+    let now = prayers(st);
+    let ring = |f: &mut Flow| {
+        f.add(24.0, |ui, r| {
+            let (v, col) = now.as_ref().map_or((0.0, c.accent), |b| (b.share(), prayer_color(st, &c, b)));
+            ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, col, c.track);
+            ui.p.icon(g::MOSQUE, rect(r.x, r.y - 0.5, r.w, r.h), 12.0, if now.is_some() { c.text } else { c.dim });
+        })
+    };
+    if length == Length::Icon {
+        f.gap((f.h - 24.0) / 2.0);
+        ring(f);
+        return f.gap((f.h - 24.0) / 2.0);
+    }
+    let (named, both, shows) = (length != Length::Short, length == Length::Long, st.cfg.prayer.shows);
+    let width = |w: &[Word]| w.iter().map(|w| sh.measure(&w.1, w.2, w.3, None).0.max(sh.measure(&w.0, w.2, w.3, None).0).ceil() + 1.0).sum::<f32>() + (w.len() as f32 - 1.0) * WORD_GAP;
+    let calls = || Prayer::ALL.into_iter().filter(|p| *p != Prayer::Sunrise).flat_map(|p| [(p, false), (p, true)]);
+    let widest = |t: fn(Prayer, i64) -> Tells| calls().map(|(p, fri)| width(&prayer_words(st, &c, t(p, 0), fri, named))).fold(0.0, f32::max);
+    let room = match (both, shows) {
+        (true, _) => widest(Tells::Next) + widest(Tells::Since) + 17.0,
+        (_, PrayerShows::Both) => widest(Tells::Next).max(widest(Tells::Since)),
+        (_, PrayerShows::Next) => widest(Tells::Next),
+        (_, PrayerShows::Since) => widest(Tells::Since),
+    };
+    let mut parts: Vec<Vec<Word>> = vec![];
+    if let Some(b) = &now {
+        let next = prayer_words(st, &c, Tells::Next(b.next.0, b.left), prayer::friday(b.next.1), named);
+        let last = prayer_words(st, &c, Tells::Since(b.last.0, b.since), prayer::friday(b.last.1), named);
+        match prayer::tells(b, &st.cfg.prayer) {
+            _ if both => parts.extend([next, last]),
+            Tells::Next(..) => parts.push(next),
+            Tells::Since(..) => parts.push(last),
+        }
+    } else {
+        parts.push(vec![("–".into(), "–".into(), 13.0, 600, c.dim)]);
+    }
+    const LINE: f32 = 17.0;
+    let used = parts.iter().map(|p| width(p)).sum::<f32>() + (parts.len() as f32 - 1.0) * LINE;
+    let spare = ((room - used) / 2.0).max(0.0);
+    // What stands beside what, from where one begins to read.
+    enum Piece<'w> {
+        Gap(f32),
+        Ring,
+        Line,
+        Word(&'w Word),
+    }
+    let mut row = vec![Piece::Gap(10.0 + spare), Piece::Ring, Piece::Gap(8.0)];
+    for (n, part) in parts.iter().enumerate() {
+        row.extend((n > 0).then_some(Piece::Line));
+        for (k, w) in part.iter().enumerate() {
+            row.extend((k > 0).then_some(Piece::Gap(WORD_GAP)));
+            row.push(Piece::Word(w));
+        }
+    }
+    row.push(Piece::Gap(12.0 + spare));
+    let arabic = st.cfg.prayer.names == PrayerNames::Arabic;
+    if arabic {
+        row.reverse();
+    }
+    let from = f.x;
+    for piece in row {
+        match piece {
+            Piece::Gap(w) => f.gap(w),
+            Piece::Ring => ring(f),
+            Piece::Line => f.add(LINE, |ui, r| ui.p.fill(r.center(1.0, 14.0), 0.5, c.line)),
+            Piece::Word(w) => f.add(width(std::slice::from_ref(w)), |ui, r| if arabic { ui.right(&w.0, r, w.2, w.3, w.4) } else { ui.text(&w.0, r, w.2, w.3, w.4) }),
+        }
+    }
+    f.x = from + 10.0 + 24.0 + 8.0 + room + 12.0;
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -337,6 +460,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Prayer => return prayer_island(f, st, length),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::System => return f.add(H, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.2, 2.2, 1.0, c.text, c.text)),
         Island::Status => {

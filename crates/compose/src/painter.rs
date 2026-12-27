@@ -34,13 +34,34 @@ pub struct TextStyle {
     pub wrap: bool,
 }
 
-type Key = (u32, u16, Align, bool, bool);
+type Key = (u32, u16, Align, bool, Face);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Face {
+    Text,
+    /// From right to left.
+    Arabic,
+    Icons,
+}
+impl Face {
+    fn of(s: &str) -> Face {
+        if s.starts_with(smooth_shapes::RTL) {
+            Face::Arabic
+        } else {
+            Face::Text
+        }
+    }
+}
+/// IBM Plex Sans Arabic, under the SIL Open Font License (`fonts/OFL.txt`).
+const ARABIC: &str = "IBM Plex Sans Arabic";
+static ARABIC_FILES: [&[u8]; 2] = [include_bytes!("../fonts/IBMPlexSansArabic-Regular.ttf"), include_bytes!("../fonts/IBMPlexSansArabic-SemiBold.ttf")];
 
 /// Fonts; the same for every device.
 pub struct Shared {
     dwrite: IDWriteFactory,
     formats: RefCell<HashMap<Key, IDWriteTextFormat>>,
     family: RefCell<(HSTRING, HSTRING)>,
+    /// Only read once somebody writes with it.
+    arabic: std::cell::OnceCell<Option<IDWriteFontCollection>>,
     /// The language of the texts. It decides which typeface stands in for signs that the chosen one does not have.
     locale: RefCell<HSTRING>,
     round: ID2D1StrokeStyle,
@@ -68,6 +89,7 @@ impl Shared {
                 cut: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
+                arabic: Default::default(),
                 locale: Default::default(),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
             })
@@ -99,8 +121,25 @@ impl Shared {
             self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
         }
     }
-    fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
-        let key = ((size * 100.0) as u32, weight, align, wrap, icon);
+    /// The typeface that comes with us. It stays in the program file; nothing is installed.
+    fn arabic(&self) -> Option<IDWriteFontCollection> {
+        let load = || unsafe {
+            let f: IDWriteFactory5 = self.dwrite.cast()?;
+            let loader = f.CreateInMemoryFontFileLoader()?;
+            f.RegisterFontFileLoader(&loader)?;
+            let set: IDWriteFontSetBuilder1 = f.CreateFontSetBuilder()?;
+            for bytes in ARABIC_FILES {
+                // With an owner they are not copied, and these live as long as the program.
+                let file = loader.CreateInMemoryFontFileReference(&f, bytes.as_ptr() as _, bytes.len() as u32, &loader)?;
+                set.AddFontFile(&file)?;
+            }
+            f.CreateFontCollectionFromFontSet(&set.CreateFontSet()?)?.cast::<IDWriteFontCollection>()
+        };
+        self.arabic.get_or_init(|| load().ok()).clone()
+    }
+    fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, face: Face) -> Result<IDWriteTextFormat> {
+        let key = ((size * 100.0) as u32, weight, align, wrap, face);
+        let (icon, rtl) = (face == Face::Icons, face == Face::Arabic);
         if let Some(f) = self.formats.borrow().get(&key) {
             return Ok(f.clone());
         }
@@ -113,11 +152,17 @@ impl Shared {
             } else {
                 fam.0.clone()
             };
-            let f = self.dwrite.CreateTextFormat(&name, None, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, &*self.locale.borrow())?;
-            f.SetTextAlignment(match align {
-                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
-                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
-                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            let own = if rtl { self.arabic() } else { None };
+            let name = if own.is_some() { HSTRING::from(ARABIC) } else { name };
+            let f = self.dwrite.CreateTextFormat(&name, own.as_ref(), DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, &*self.locale.borrow())?;
+            if rtl {
+                f.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT)?;
+            }
+            // Left is left, from wherever one reads.
+            f.SetTextAlignment(match (align, rtl) {
+                (Align::Left, false) | (Align::Right, true) => DWRITE_TEXT_ALIGNMENT_LEADING,
+                (Align::Center, _) => DWRITE_TEXT_ALIGNMENT_CENTER,
+                (Align::Right, false) | (Align::Left, true) => DWRITE_TEXT_ALIGNMENT_TRAILING,
             })?;
             f.SetParagraphAlignment(if wrap { DWRITE_PARAGRAPH_ALIGNMENT_NEAR } else { DWRITE_PARAGRAPH_ALIGNMENT_CENTER })?;
             f.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP })?;
@@ -131,7 +176,7 @@ impl Shared {
     }
     fn layout(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> Result<IDWriteTextLayout> {
         unsafe {
-            let f = self.format(size, weight, Align::Left, wrap.is_some(), false)?;
+            let f = self.format(size, weight, Align::Left, wrap.is_some(), Face::of(text))?;
             let l = self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, wrap.unwrap_or(1e5), 1e5)?;
             l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX })?;
             Ok(l)
@@ -190,6 +235,12 @@ impl Bitmap {
         Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
     }
 }
+
+/// Not in the icon font: a dome between two minarets, in one piece, so that it is still a mosque when it is tiny.
+pub const MOSQUE: char = '\u{F8F0}';
+const MOSQUE_SHAPE: &str = "M 1 22 L 1 8.6 L 2.7 4.6 L 4.4 8.6 L 4.4 14.6 L 5.6 14.6 C 4.2 10.4 9.6 8.6 11.2 4.4 L 11.2 1.6 L 12.8 1.6 L 12.8 4.4 \
+    C 14.4 8.6 19.8 10.4 18.4 14.6 L 19.6 14.6 L 19.6 8.6 L 21.3 4.6 L 23 8.6 L 23 22 L 14.6 22 L 14.6 19.6 \
+    C 14.6 18 13.4 17.2 12 16.2 C 10.6 17.2 9.4 18 9.4 19.6 L 9.4 22 Z";
 
 pub struct Painter<'a> {
     dc: &'a ID2D1DeviceContext,
@@ -363,7 +414,7 @@ impl<'a> Painter<'a> {
         let Some(b) = self.brush(t.color) else { return };
         unsafe {
             let sh = &self.gfx.shared;
-            let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, false) else { return };
+            let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, Face::of(s)) else { return };
             let utf: Vec<u16> = s.encode_utf16().collect();
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
@@ -377,14 +428,40 @@ impl<'a> Painter<'a> {
     pub fn height(&self, s: &str, size: f32, weight: u16, w: f32) -> f32 {
         self.gfx.shared.measure(s, size, weight, Some(w)).1
     }
-    /// A glyph from the system icon font, centred in `a`.
+    /// A filled shape from `M`, `L`, `C` and `Z` with absolute numbers, drawn for a square of 24 units.
+    fn drawing(&self, d: &str, a: Rect, col: Color) {
+        let k = a.w / 24.0;
+        let mut words = d.split_whitespace();
+        let g = self.path(|s| unsafe {
+            while let Some(w) = words.next() {
+                let mut p = || {
+                    let mut n = || words.next().and_then(|n| n.parse::<f32>().ok()).unwrap_or(0.0);
+                    let (x, y) = (n(), n());
+                    v2(a.x + x * k, a.y + y * k)
+                };
+                match w {
+                    "M" => s.BeginFigure(p(), D2D1_FIGURE_BEGIN_FILLED),
+                    "L" => s.AddLine(p()),
+                    "C" => s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: p(), point2: p(), point3: p() }),
+                    _ => s.EndFigure(D2D1_FIGURE_END_CLOSED),
+                }
+            }
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
+    /// A glyph from the system icon font, centred in `a`, or one of our own.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
         if !self.sees(a) {
             return;
         }
+        if glyph == MOSQUE {
+            return self.drawing(MOSQUE_SHAPE, a.center(size, size), col);
+        }
         let Some(b) = self.brush(col) else { return };
         unsafe {
-            let Ok(f) = self.gfx.shared.format(size, 400, Align::Center, false, true) else { return };
+            let Ok(f) = self.gfx.shared.format(size, 400, Align::Center, false, Face::Icons) else { return };
             let mut buf = [0u16; 2];
             let grow = a.inset(-size, -size);
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
@@ -478,5 +555,26 @@ impl Drop for Painter<'_> {
         while !self.clips.is_empty() {
             self.unclip();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arabic_has_its_own_typeface_and_begins_on_the_right() {
+        let sh = Gfx::fonts().unwrap();
+        let own = sh.arabic().expect("the typeface in the program can be read");
+        let (mut i, mut there) = (0, BOOL(0));
+        unsafe { own.FindFamilyName(&HSTRING::from(ARABIC), &mut i, &mut there).unwrap() };
+        assert!(there.as_bool());
+        let f = sh.format(13.0, 600, Align::Left, false, Face::of("\u{200F}العصر")).unwrap();
+        unsafe {
+            assert_eq!((f.GetReadingDirection(), f.GetTextAlignment()), (DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_ALIGNMENT_TRAILING));
+        }
+        // The mark itself takes no room.
+        assert_eq!(sh.measure("\u{200F}", 13.0, 400, None).0, 0.0);
+        assert_eq!(Face::of("Asr"), Face::Text);
     }
 }

@@ -197,6 +197,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Method => {
+            use smooth_core::config::{Config, Method};
+            let line = |m: Method| {
+                i(if st.cfg.prayer.method == m { g::CHECK } else { NONE }, m.name(smooth_core::config::PrayerNames::English), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.prayer.method = m)))
+            };
+            Method::ALL.iter().map(|m| line(*m)).collect()
+        }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

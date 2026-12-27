@@ -22,6 +22,7 @@ fn main() {
                 }
                 println!("local-utc {} idle {} name set: {}", util::local_now() - util::now(), util::idle_seconds(), !util::user_name().is_empty());
             }
+            "place" => println!("{:?} moon {:?}", place::here().map(|p| (p.0.round(), p.1.round())), place::moon(smooth_core::date::Date::of(util::local_now()))),
             "wins" => {
                 let l = wins::Lister::default();
                 for w in l.list() {

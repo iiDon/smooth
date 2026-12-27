@@ -65,6 +65,8 @@ pub enum Tick {
     Apps,
     Files,
     Towns,
+    /// Ask Windows where this computer is.
+    Place,
     Rescan,
     Weather,
     Calendars,
@@ -363,7 +365,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Place, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -563,6 +565,7 @@ impl App {
         match t {
             Tick::Minute => {
                 self.st.now = util::local_now();
+                self.st.count_prayers();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
@@ -659,9 +662,11 @@ impl App {
                 }
             }
             Tick::Towns => {
-                let q = self.st.draft(Field::Town).trim().to_string();
+                let field = if self.st.field == Some(Field::PrayerTown) { Field::PrayerTown } else { Field::Town };
+                let q = self.st.draft(field).trim().to_string();
                 if q.chars().count() >= 2 {
-                    jobs::towns(&self.link, &q);
+                    let arabic = field == Field::PrayerTown && self.st.cfg.prayer.names == smooth_core::config::PrayerNames::Arabic;
+                    jobs::towns(&self.link, &q, arabic.then_some("ar"));
                 }
             }
             Tick::Rescan => {
@@ -680,6 +685,11 @@ impl App {
                 if let Some(t) = &self.st.cfg.weather.town {
                     jobs::weather(&self.link, t);
                     self.after(Tick::Weather, 30 * 60_000);
+                }
+            }
+            Tick::Place => {
+                if self.st.prays() && self.st.cfg.prayer.town.is_none() {
+                    jobs::place(&self.link);
                 }
             }
             Tick::Calendars => {
@@ -796,7 +806,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
+                for t in [Tick::Weather, Tick::Place, Tick::Calendars, Tick::Github] {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
@@ -1127,6 +1137,18 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
+            Msg::Place(p) => {
+                st.lost = p.is_none();
+                self.dirty |= topic::VIEW | topic::CLOCK;
+                match p {
+                    Some(p) if st.cfg.prayer.clone().moved(p) => self.set(|c| {
+                        c.prayer.moved(p);
+                    }),
+                    // It may be allowed at any time.
+                    None if st.cfg.prayer.found.is_none() => self.later(Tick::Place, 10 * 60_000),
+                    _ => {}
+                }
+            }
             Msg::Towns(v) => {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
@@ -2259,6 +2281,17 @@ impl App {
             self.st.weather = None;
             self.st.towns.clear();
             self.later(Tick::Weather, 0);
+        }
+        let prays = |c: &Config| c.bar.order.contains(&Island::Prayer);
+        if was.prayer != now.prayer || prays(&was) != prays(&now) {
+            if was.prayer.town != now.prayer.town {
+                self.st.towns.clear();
+            }
+            self.st.count_prayers();
+            let asks = |c: &Config| prays(c) && c.prayer.town.is_none();
+            if asks(&now) && !asks(&was) {
+                self.later(Tick::Place, 0);
+            }
         }
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();

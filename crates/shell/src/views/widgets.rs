@@ -2,9 +2,10 @@
 use super::bar::{self, *};
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Seat};
+use smooth_core::config::{Count, Island, PrayerNames, Seat};
 use smooth_core::date::{Date, DAY};
 use smooth_core::i18n::{capital, plural, span, tr, weekday, weekday_short};
+use smooth_core::prayer::{self, Prayer, Tells};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
@@ -34,6 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
+            Island::Prayer => (350.0, PAD * 2.0 + 34.0 + 84.0 + 10.0 + prayer_rows(st).count() as f32 * 38.0 + 30.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
@@ -138,6 +140,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
+        Island::Prayer => prayers(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
@@ -155,6 +158,69 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+fn prayer_rows(st: &State) -> impl Iterator<Item = (usize, Prayer)> + '_ {
+    Prayer::ALL.into_iter().enumerate().filter(|(_, p)| *p != Prayer::Sunrise || st.cfg.prayer.sunrise)
+}
+/// In Arabic the whole panel is mirrored: one begins to read on the right.
+fn prayers(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let cfg = &st.cfg.prayer;
+    let arabic = cfg.names == PrayerNames::Arabic;
+    let whole = ui.p.area();
+    let (Some(t), Some(b)) = (&st.prayer, bar::prayers(st)) else { return };
+    let flip = |r: Rect| if arabic { rect(whole.x + whole.right() - r.right(), r.y, r.w, r.h) } else { r };
+    // Texts where a line begins, and where it ends.
+    let lead = |ui: &Ui, s: &str, r: Rect, size, weight, col| if arabic { ui.right(s, flip(r), size, weight, col) } else { ui.text(s, r, size, weight, col) };
+    let trail = |ui: &Ui, s: &str, r: Rect, size, weight, col| if arabic { ui.text(s, flip(r), size, weight, col) } else { ui.right(s, r, size, weight, col) };
+
+    let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
+    ui.icon_button(flip(gear), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Prayer)));
+    let mut head = a.cut_top(24.0);
+    a.cut_top(10.0);
+    let name = if arabic { "\u{200F}مواقيت الصلاة" } else { "Prayer times" };
+    lead(ui, name, head.cut_left(ui.p.measure(name, 15.0, 600) + 9.0), 15.0, 600, c.text);
+    head.cut_right(30.0);
+    lead(ui, &t.moon, head, 12.5, 400, c.faint);
+
+    let card = a.cut_top(84.0);
+    a.cut_top(10.0);
+    ui.card(card);
+    let mut q = card.inset(15.0, 0.0);
+    let ring = q.cut_left(56.0);
+    let r = flip(ring);
+    ui.p.ring(r.cx(), r.cy(), 25.0, 5.0, b.share(), bar::prayer_color(st, &c, &b), c.track);
+    ui.p.icon(g::MOSQUE, r, 23.0, c.text);
+    q.cut_left(15.0);
+    let next = prayer::sentence(Tells::Next(b.next.0, b.left), cfg, prayer::friday(b.next.1));
+    let last = prayer::sentence(Tells::Since(b.last.0, b.since), cfg, prayer::friday(b.last.1));
+    lead(ui, &next, rect(q.x, q.cy() - 26.0, q.w, 30.0), if arabic { 15.5 } else { 19.0 }, 600, c.text);
+    lead(ui, &last, rect(q.x, q.cy() + 5.0, q.w, 20.0), 12.5, 400, c.dim);
+
+    let times = t.listed(st.now);
+    for (n, p) in prayer_rows(st) {
+        let r = a.cut_top(38.0);
+        let when = times[n];
+        let (is_next, is_last) = ((p, when) == b.next, (p, when) == b.last);
+        if is_next {
+            ui.p.fill(r.inset(0.0, 1.0), 12.0, c.accent.alpha(0.18));
+        }
+        let mut q = r.inset(13.0, 0.0);
+        let col = if !is_next && (when <= st.now || p == Prayer::Sunrise) { c.faint } else { c.text };
+        let weight = if is_next { 600 } else { 400 };
+        trail(ui, &prayer::clock(when, st.h24(), cfg.names), q.cut_right(76.0), 13.5, weight, col);
+        lead(ui, p.name(cfg.names, prayer::friday(when)), q.cut_left(92.0), 13.5, weight, col);
+        if is_next {
+            trail(ui, &prayer::until(b.left, cfg.names), q, 12.0, 400, c.dim);
+        } else if is_last {
+            trail(ui, &prayer::ago(b.since, cfg.names), q, 12.0, 400, c.faint);
+        }
+    }
+    a.cut_top(8.0);
+    let place = cfg.town.as_ref().map_or(if arabic { "موقعك" } else { "Your location" }, |t| t.name.as_str());
+    let mark = if arabic { "\u{200F}" } else { "" };
+    ui.center(&format!("{mark}{place} · {}", cfg.method.name(cfg.names)), a.cut_top(22.0), 11.5, 400, c.faint);
 }
 
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {

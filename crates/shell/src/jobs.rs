@@ -53,6 +53,8 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
+    /// Latitude and longitude of this computer.
+    Place(Option<(f64, f64)>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
@@ -326,9 +328,13 @@ pub fn weather(link: &Link, t: &Town) {
     let link = link.clone();
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
-pub fn towns(link: &Link, name: &str) {
+pub fn place(link: &Link) {
+    let link = link.clone();
+    thread("place", move || link.send(Msg::Place(os::place::here().ok())));
+}
+pub fn towns(link: &Link, name: &str, lang: Option<&str>) {
     // It knows `zh`, but not `zh-tw`.
-    let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
+    let lang = lang.unwrap_or(smooth_core::i18n::language_code().split('-').next().unwrap_or("en"));
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));

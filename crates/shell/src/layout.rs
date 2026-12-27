@@ -259,6 +259,30 @@ mod tests {
         }
     }
     #[test]
+    fn the_prayers_keep_their_width_all_day() {
+        use smooth_core::config::{PrayerNames, PrayerShows};
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.show(Island::Prayer, true);
+        for &names in PrayerNames::ALL {
+            for &shows in PrayerShows::ALL {
+                for &l in Island::Prayer.lengths() {
+                    (st.cfg.prayer.names, st.cfg.prayer.shows, st.prayer) = (names, shows, None);
+                    st.cfg.bar.resize(Island::Prayer, l);
+                    let w = bar::size(&st, &sh, ctx, Island::Prayer).0;
+                    st.cfg.prayer.found = Some((24.71, 46.68));
+                    // A Thursday and a Friday.
+                    for n in 0..192 {
+                        st.now = smooth_core::date::Date::new(2026, 12, 24).at(n * 15);
+                        st.count_prayers();
+                        let now = bar::size(&st, &sh, ctx, Island::Prayer).0;
+                        assert!(st.prayer.is_some() && now == w, "{names:?} {shows:?} {l:?} {n}: {now} instead of {w}");
+                    }
+                }
+            }
+        }
+    }
+    #[test]
     fn meters_are_of_one_width() {
         use smooth_core::config::Length;
         let sh = shared();

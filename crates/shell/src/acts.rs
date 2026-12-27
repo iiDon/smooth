@@ -391,6 +391,11 @@ impl App {
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
             }
+            Act::PrayerTown(t) => {
+                self.st.drafts.insert(Field::PrayerTown, TextBox::default());
+                self.set_field(None);
+                self.set(|c| c.prayer.town = Some(t));
+            }
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
@@ -595,6 +600,13 @@ impl App {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| c.weather.town = Some(t));
+                }
+            }
+            Field::PrayerTown => {
+                if let Some(t) = self.st.towns.first().cloned() {
+                    clear(self);
+                    self.set_field(None);
+                    self.set(|c| c.prayer.town = Some(t));
                 }
             }
             Field::Calendar => {

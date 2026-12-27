@@ -1,6 +1,7 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
 use crate::feeds::Town;
+use crate::prayer::Prayer;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -66,6 +67,19 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
+choice!(
+    /// What the prayer island tells: the time to the next one, but first for a while the time since the call; or only one of them.
+    PrayerShows { Both, Next, Since }
+);
+choice!(PrayerNames { English, Arabic });
+choice!(
+    /// When it is Asr: at the length of a shadow, or at twice that.
+    AsrRule { Standard, Hanafi }
+);
+choice!(
+    /// Whose rules the times of prayer follow.
+    Method { UmmAlQura, MuslimWorldLeague, Egypt, Karachi, NorthAmerica, Gulf, Kuwait, Qatar, Turkey }
+);
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -119,6 +133,7 @@ pub enum Island {
     Ai,
     Github,
     ScreenTime,
+    Prayer,
     Wallpaper,
     Tray,
     ShowDesktop,
@@ -138,6 +153,7 @@ impl Island {
         Island::Ai,
         Island::Github,
         Island::ScreenTime,
+        Island::Prayer,
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
@@ -149,7 +165,7 @@ impl Island {
         match self {
             Island::Memory | Island::Disk | Island::Network => &[Icon, Short, Full],
             Island::Cpu | Island::Github | Island::ScreenTime => &[Icon, Short, Full, Long],
-            Island::Pill => &[Icon, Short, Full, Long],
+            Island::Pill | Island::Prayer => &[Icon, Short, Full, Long],
             Island::Wallpaper => &[Short, Full, Long],
             Island::Status => &[Short, Full],
             _ => &[Full],
@@ -169,6 +185,7 @@ pub struct Config {
     pub bar: Bar,
     pub home: Home,
     pub weather: WeatherCfg,
+    pub prayer: PrayerCfg,
     pub search: SearchCfg,
     pub alerts: Alerts,
     pub games: Games,
@@ -367,6 +384,52 @@ pub struct WeatherCfg {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct PrayerCfg {
+    pub shows: PrayerShows,
+    /// With `Both`: for how many minutes after the call.
+    pub count_up: i64,
+    pub names: PrayerNames,
+    /// Also among the times in the panel.
+    pub sunrise: bool,
+    pub method: Method,
+    pub asr: AsrRule,
+    /// Chosen by hand. Without one it is where Windows says this computer is.
+    pub town: Option<Town>,
+    /// What Windows said last, latitude and longitude to about a kilometre.
+    pub found: Option<(f64, f64)>,
+    /// Minutes by which the mosque nearby differs.
+    pub shift: BTreeMap<Prayer, i32>,
+}
+impl PrayerCfg {
+    pub const SHIFT: i32 = 60;
+    pub fn place(&self) -> Option<(f64, f64)> {
+        self.town.as_ref().map(|t| (t.lat, t.lon)).or(self.found)
+    }
+    /// `true` when it is somewhere else than before.
+    pub fn moved(&mut self, (lat, lon): (f64, f64)) -> bool {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.03;
+        if self.found.is_some_and(|(a, b)| near(a, lat) && near(b, lon)) {
+            return false;
+        }
+        let round = |v: f64| (v * 100.0).round() / 100.0;
+        self.found = Some((round(lat), round(lon)));
+        true
+    }
+    pub fn correct(&mut self, p: Prayer, by: i32) {
+        match (self.shift.get(&p).copied().unwrap_or(0) + by).clamp(-Self::SHIFT, Self::SHIFT) {
+            0 => drop(self.shift.remove(&p)),
+            n => drop(self.shift.insert(p, n)),
+        }
+    }
+}
+impl Default for PrayerCfg {
+    fn default() -> Self {
+        Self { shows: PrayerShows::Both, count_up: 30, names: PrayerNames::English, sunrise: true, method: Method::UmmAlQura, asr: AsrRule::Standard, town: None, found: None, shift: BTreeMap::new() }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SearchCfg {
     pub engine: Engine,
     pub files: bool,
@@ -560,6 +623,7 @@ impl Config {
             bar: section(&t, "bar"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
+            prayer: section(&t, "prayer"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
@@ -601,6 +665,11 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.prayer.count_up = self.prayer.count_up.clamp(1, 240);
+        self.prayer.shift.values_mut().for_each(|n| *n = (*n).clamp(-PrayerCfg::SHIFT, PrayerCfg::SHIFT));
+        let real = |lat: f64, lon: f64| (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon);
+        self.prayer.found = self.prayer.found.filter(|p| real(p.0, p.1));
+        self.prayer.town = self.prayer.town.take().filter(|t| real(t.lat, t.lon));
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -759,5 +828,18 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn a_place_is_kept_roughly_and_a_correction_can_be_undone() {
+        let mut c = Config::default();
+        assert!(c.prayer.place().is_none());
+        assert!(c.prayer.moved((24.71355, 46.67529)) && !c.prayer.moved((24.72, 46.68)) && c.prayer.moved((21.42, 39.82)));
+        assert!(c.prayer.moved((24.71355, 46.67529)));
+        c.prayer.correct(Prayer::Fajr, 1);
+        c.prayer.correct(Prayer::Isha, -100);
+        c.prayer.correct(Prayer::Fajr, -1);
+        let back: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+        assert_eq!((back.prayer.place(), back.prayer.shift.len(), back.prayer.shift[&Prayer::Isha]), (Some((24.71, 46.68)), 1, -60));
+        assert_eq!(back, c);
     }
 }

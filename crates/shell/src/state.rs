@@ -7,6 +7,7 @@ use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
+use smooth_core::prayer::{self, Times};
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -82,6 +83,8 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// The rules for the times of prayer.
+    Method,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -98,11 +101,12 @@ pub enum Page {
     Keys,
     Ai,
     Feeds,
+    Prayer,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Prayer, Page::Privacy, Page::About];
 }
 
 /// The pages of the settings of Windows.
@@ -135,6 +139,8 @@ pub enum Field {
     Timer,
     WifiPassword,
     Town,
+    /// The town whose times of prayer are shown.
+    PrayerTown,
     Github,
     Calendar,
     /// A file or address with limits.
@@ -255,6 +261,7 @@ pub enum Act {
     Reveal(String),
     Copy(String),
     Town(Town),
+    PrayerTown(Town),
     Set(Change),
     Autostart(bool),
     Claude(Claude),
@@ -433,6 +440,10 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
+    /// `None` while nobody wants them, or the place is not known.
+    pub prayer: Option<Times>,
+    /// Windows does not say where this computer is.
+    pub lost: bool,
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
@@ -534,6 +545,8 @@ impl State {
             volume_until: None,
             tray: vec![],
             weather: None,
+            prayer: None,
+            lost: false,
             towns: vec![],
             events: vec![],
             own: vec![],
@@ -587,6 +600,18 @@ impl State {
     }
     pub fn clock(&self, minutes: i64) -> String {
         smooth_core::date::clock(minutes, self.h24())
+    }
+    /// Whether anybody is shown the times of prayer.
+    pub fn prays(&self) -> bool {
+        self.cfg.bar.order.contains(&Island::Prayer)
+    }
+    pub fn count_prayers(&mut self) {
+        let cfg = &self.cfg.prayer;
+        self.prayer = cfg.place().filter(|_| self.prays()).and_then(|place| {
+            let today = Date::of(self.now);
+            let moon = os::place::moon(today).map_or(String::new(), |m| prayer::moon(m, cfg.names));
+            Times::new(today, place, cfg, moon, |d| os::place::moon(d).is_ok_and(|m| m.1 == prayer::RAMADAN), os::util::to_local)
+        });
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())

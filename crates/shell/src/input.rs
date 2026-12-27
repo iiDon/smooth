@@ -433,6 +433,10 @@ impl App {
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
         }
+        // What it opens is there already and says more; the bubble would only lie on top of it.
+        if matches!(&s.act, Act::Open(w) | Act::Toggle(w) if self.panel() == Some(w)) {
+            return;
+        }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             // A button on a panel that opened by itself must not take that panel away.
             if self.soft && matches!(slot, Slot::Bar(_)) {
@@ -955,7 +959,7 @@ impl App {
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
             }
-            Field::Town => self.later(Tick::Towns, 350),
+            Field::Town | Field::PrayerTown => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
             _ => {}

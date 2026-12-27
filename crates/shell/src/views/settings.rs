@@ -28,6 +28,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
+        Page::Prayer => (g::MOSQUE, "Prayer times"),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
@@ -192,6 +193,17 @@ impl List<'_, '_, '_> {
         q.cut_right(8.0);
         self.ui.field(q.cut_right(322.0 - w).center(322.0 - w, 34.0), Field::WifiPassword, tr("Password"), Some(g::KEY), 13.0);
     }
+    /// A number that goes up and down.
+    fn step(&mut self, title: &str, value: &str, less: Act, more: Act) {
+        let Some(mut q) = self.row(title, "", 150.0) else { return };
+        for (glyph, label, act) in [(g::ADD, "More", more), (g::LESS, "Less", less)] {
+            self.ui.icon_button(q.cut_right(32.0).center(30.0, 30.0), glyph, label, act).detail = title.into();
+            if glyph == g::ADD {
+                let c = self.ui.c.text;
+                self.ui.center(value, q.cut_right(70.0), 13.0, 600, c);
+            }
+        }
+    }
     /// One of several, each with a row of its own.
     pub fn option(&mut self, title: &str, sub: &str, on: bool, act: Act) {
         let Some(r) = self.card(title, sub, 24.0) else { return };
@@ -242,6 +254,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
+        Island::Prayer => "Prayer times",
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
         Island::System => tr("Menu"),
@@ -543,6 +556,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
+        Page::Prayer => prayer(l),
         Page::Privacy => {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
@@ -611,6 +625,65 @@ fn island_row(l: &mut List, i: Island) {
         let from = l.ui.out.spots.len();
         l.ui.segments(rect(q.right() - w, q.cy() - 17.0, w, 34.0), &items);
         l.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = name.into());
+    }
+}
+
+fn prayer(l: &mut List) {
+    use smooth_core::prayer::Prayer;
+    let st = l.ui.st;
+    let (cfg, bar) = (&st.cfg.prayer, &st.cfg.bar);
+    l.section("On the bar");
+    let on = bar.order.contains(&Island::Prayer);
+    l.switch("Show on the bar", "Move it by dragging, as everything else there", on, Act::Set(Rc::new(move |c| c.bar.show(Island::Prayer, !on))));
+    if !on {
+        return;
+    }
+    let sizes = [("Only the icon", Length::Icon), ("Time", Length::Short), ("Name, time", Length::Full), ("Next and last", Length::Long)];
+    let now = bar.length(Island::Prayer);
+    let items: Vec<_> = sizes.into_iter().map(|(n, x)| (n.to_string(), now == x, Act::Set(Rc::new(move |c: &mut Config| c.bar.resize(Island::Prayer, x))))).collect();
+    l.choose("How much to show", "A click always shows everything", &items);
+    if now != Length::Long {
+        l.pick(
+            "What it tells",
+            match cfg.shows {
+                PrayerShows::Both => "Since the adhan, then to the next",
+                PrayerShows::Next => "Time left to the next one",
+                PrayerShows::Since => "Time since the last adhan",
+            },
+            picks!(cfg.shows, prayer.shows; "Both" => PrayerShows::Both, "Next" => PrayerShows::Next, "Since the adhan" => PrayerShows::Since),
+        );
+        if cfg.shows == PrayerShows::Both {
+            l.pick("Count from the adhan for", "", picks!(cfg.count_up, prayer.count_up; "10 min" => 10, "20 min" => 20, "30 min" => 30, "45 min" => 45, "60 min" => 60));
+        }
+    }
+    l.pick("Language", "Arabic is written from the right, whatever language Windows has", picks!(cfg.names, prayer.names; "English" => PrayerNames::English, "\u{200F}العربية" => PrayerNames::Arabic));
+    l.section("Where");
+    match &cfg.town {
+        Some(t) => l.button(&t.name, &t.region, "Use my location", Act::Set(Rc::new(|c| c.prayer.town = None))),
+        None => {
+            match cfg.found {
+                Some((lat, lon)) => l.note(&format!("Your location comes from Windows: {lat:.2}, {lon:.2}. It stays on this computer.")),
+                None if st.lost => l.button("Windows does not tell where you are", "Allow it there, or choose a town here", tr("Open settings"), Act::Url("ms-settings:privacy-location".into())),
+                None => l.note("Asking Windows where you are…"),
+            }
+            l.field("Another town", "The search is done by Open-Meteo", Field::PrayerTown, tr("Search for a town"));
+            if !st.draft(Field::PrayerTown).is_empty() {
+                for t in st.towns.iter().take(6) {
+                    l.button(&t.name, &t.region, tr("Choose"), Act::PrayerTown(t.clone()));
+                }
+            }
+        }
+    }
+    l.section("How it is worked out");
+    let widest = Method::ALL.iter().map(|m| l.ui.p.measure(m.name(PrayerNames::English), 13.0, 600)).fold(0.0, f32::max);
+    l.select("Method", "Saudi Arabia uses Umm al-Qura", cfg.method.name(PrayerNames::English), widest, Menu::Method);
+    l.pick("Asr", "", picks!(cfg.asr, prayer.asr; "Standard" => AsrRule::Standard, "Hanafi" => AsrRule::Hanafi));
+    l.toggle("Sunrise", "Also in the panel", cfg.sunrise, |c| c.prayer.sunrise ^= true);
+    l.section("If your mosque differs by a few minutes");
+    for p in Prayer::ALL.into_iter().filter(|p| *p != Prayer::Sunrise) {
+        let n = cfg.shift.get(&p).copied().unwrap_or(0);
+        let to = |by: i32| Act::Set(Rc::new(move |c: &mut Config| c.prayer.correct(p, by)));
+        l.step(p.name(cfg.names, false), &if n == 0 { "0 min".into() } else { format!("{n:+} min") }, to(-1), to(1));
     }
 }
 
