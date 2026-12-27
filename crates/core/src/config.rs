@@ -126,6 +126,10 @@ impl Island {
         Island::ShowDesktop,
         Island::System,
     ];
+    /// Those that can shrink to a mere icon, which tells the rest when pointed at.
+    pub fn shrinks(self) -> bool {
+        matches!(self, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Github | Island::ScreenTime)
+    }
     /// These are always there; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status | Island::System)
@@ -188,6 +192,8 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// Shown as an icon alone. Hiding one does not change this.
+    pub icon_only: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -209,9 +215,39 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// An arrow that opens the programs in the background, as the taskbar of Windows has.
+    pub tray_arrow: bool,
 }
 
 impl Bar {
+    /// Where an island may go from its place: one to the left, one to the right.
+    pub fn can_move(&self, i: Island) -> (bool, bool) {
+        self.order.iter().position(|o| *o == i).map_or((false, false), |at| (at > 0, at + 1 < self.order.len()))
+    }
+    pub fn shift(&mut self, i: Island, right: bool) {
+        let (left_free, right_free) = self.can_move(i);
+        if let Some(at) = self.order.iter().position(|o| *o == i).filter(|_| if right { right_free } else { left_free }) {
+            self.order.swap(at, if right { at + 1 } else { at - 1 });
+        }
+    }
+    pub fn small(&self, i: Island) -> bool {
+        i.shrinks() && self.icon_only.contains(&i)
+    }
+    /// `None`: not on the bar. `Some(true)`: there as an icon alone.
+    pub fn show(&mut self, i: Island, how: Option<bool>) {
+        match how {
+            None => self.order.retain(|o| *o != i || i.fixed()),
+            Some(icon) => {
+                if !self.order.contains(&i) {
+                    self.order.push(i);
+                }
+                self.icon_only.retain(|o| *o != i);
+                if icon {
+                    self.icon_only.push(i);
+                }
+            }
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -344,6 +380,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai, System],
+            icon_only: vec![],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -359,6 +396,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_arrow: true,
         }
     }
 }
@@ -527,6 +565,23 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn islands_move_and_shrink() {
+        let mut b = Config::parse(r#"bar = { order = ["cpu", "status", "pill", "apps", "system"] }"#).bar;
+        b.shift(Island::Cpu, false);
+        assert_eq!(b.order[0], Island::Cpu, "it is at the end already");
+        b.shift(Island::Apps, false);
+        b.shift(Island::Cpu, true);
+        assert_eq!(b.order, [Island::Status, Island::Cpu, Island::Apps, Island::Pill, Island::System]);
+        assert_eq!((b.can_move(Island::Status), b.can_move(Island::System), b.can_move(Island::Disk)), ((false, true), (true, false), (false, false)));
+        b.show(Island::Cpu, Some(true));
+        b.show(Island::Cpu, None);
+        assert!(b.small(Island::Cpu) && !b.order.contains(&Island::Cpu), "hidden, and still small when it comes back");
+        b.show(Island::Cpu, Some(false));
+        assert!(!b.small(Island::Cpu) && b.order.last() == Some(&Island::Cpu));
+        b.show(Island::Pill, None);
+        assert!(b.order.contains(&Island::Pill));
     }
     #[test]
     fn the_system_button_is_always_there() {

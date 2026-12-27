@@ -1386,7 +1386,17 @@ impl App {
     fn mend_pins(&mut self) {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
-        let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
+        let named: Vec<(&str, &str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.name.as_str(), a.target.as_str())).collect();
+        let mend = |v: &[String]| {
+            let mut out: Vec<String> = vec![];
+            for p in smooth_core::tasks::mend(v, &st.shortcuts, &apps) {
+                let p = smooth_core::tasks::scripted(&p, &named).map_or(p, |i| named[i].0.to_string());
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+            out
+        };
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
@@ -1397,11 +1407,13 @@ impl App {
         let list = self.lister.list();
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        let named: Vec<(&str, &str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.name.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
         for w in &list {
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
             let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
-            let id = own.or_else(app).unwrap_or_else(|| {
+            let script = || smooth_core::tasks::scripted(&w.exe, &named).map(|i| named[i].0.to_string());
+            let id = own.or_else(app).or_else(script).unwrap_or_else(|| {
                 // A pinned program that is not in the app list goes by its path.
                 if !w.exe.is_empty() {
                     w.exe.clone()

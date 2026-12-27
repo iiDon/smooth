@@ -53,6 +53,8 @@ pub enum What {
 pub enum Quick {
     Main,
     Tray,
+    /// Only the icons of the programs in the background.
+    Background,
     Wifi,
     Bluetooth,
     Sound,

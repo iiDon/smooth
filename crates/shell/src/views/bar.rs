@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -79,6 +79,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop | Island::System => Some(s.label.clone()),
+            _ if st.cfg.bar.small(i) => Some(format!("{}: {}", s.label, s.detail)),
             _ => None,
         };
     }
@@ -102,6 +103,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Github => format!("{} {}", st.github.iter().find(|d| d.0 == Date::of(st.now)).map_or(0, |d| d.2), tr("today")),
         _ => String::new(),
     }
 }
@@ -181,6 +183,15 @@ pub fn limit(ai: &Ai, used: f32) -> String {
 }
 pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
+}
+
+/// How far the ring of the disk goes.
+fn disk_load(st: &State, d: &smooth_platform::stats::Disk) -> f32 {
+    match st.cfg.bar.disk {
+        DiskShows::Free if d.total > 0 => 1.0 - d.free as f32 / d.total as f32,
+        DiskShows::Free => 0.0,
+        DiskShows::Activity => d.busy,
+    }
 }
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
@@ -292,6 +303,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
+            if st.cfg.bar.tray_arrow {
+                chunk(f, tr("In the background"), String::new(), Act::Toggle(What::Quick(Quick::Background)), &mut |f| {
+                    f.icon(if st.cfg.bar.edge == Edge::Top { g::DOWN } else { g::UP }, 12.0, c.text)
+                });
+            }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
@@ -323,6 +339,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
+    if st.cfg.bar.small(i) {
+        let s = &st.stats;
+        f.gap((f.h - 24.0) / 2.0);
+        match i {
+            Island::Memory => gauge(f, if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 }, g::MEMORY),
+            Island::Cpu => gauge(f, s.cpu, g::CPU),
+            Island::Disk => gauge(f, s.disks.first().map_or(0.0, |d| disk_load(st, d)), g::DISK),
+            _ => {
+                let glyph = match i {
+                    Island::Network => g::NETWORK,
+                    Island::Github => g::CODE,
+                    _ => g::CLOCK,
+                };
+                f.add(24.0, |ui, r| ui.p.icon(glyph, r, 17.0, c.text));
+            }
+        }
+        return f.gap((f.h - 24.0) / 2.0);
+    }
     f.gap(10.0);
     match i {
         Island::Memory => {
@@ -352,15 +386,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {
                 DiskShows::Free => {
-                    let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
-                    gauge(f, v, g::DISK);
+                    gauge(f, disk_load(st, &d), g::DISK);
                     f.gap(8.0);
                     f.text(&bytes(d.free), 13.0, 600, c.text);
                     f.gap(5.0);
                     f.text(tr("free"), 12.5, 400, c.dim);
                 }
                 DiskShows::Activity => {
-                    gauge(f, d.busy, g::DISK);
+                    gauge(f, disk_load(st, &d), g::DISK);
                     f.gap(8.0);
                     f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
                 }

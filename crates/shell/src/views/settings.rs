@@ -296,12 +296,13 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
-            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
-                let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            l.note("In the order they have on the bar, from left to right. The arrows move them; dragging them along the bar does too. An icon alone tells the rest when you point at it.");
+            let hidden = Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray && !cfg.bar.order.contains(i));
+            for i in cfg.bar.order.iter().copied().chain(hidden) {
+                island_row(l, i);
             }
+            l.toggle("Arrow for apps in the background", "Next to the network and the volume, as in Windows", cfg.bar.tray_arrow, |c| c.bar.tray_arrow ^= true);
+            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
@@ -519,6 +520,35 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
+    }
+}
+
+/// Whether an island is on the bar, how much of it, and where.
+fn island_row(l: &mut List, i: Island) {
+    const ARROW: f32 = 34.0;
+    let bar = &l.ui.st.cfg.bar;
+    let (name, on, small, ways) = (island_name(i), bar.order.contains(&i), bar.small(i), bar.can_move(i));
+    let show = |how: Option<bool>| Act::Set(Rc::new(move |c: &mut Config| c.bar.show(i, how)));
+    let items: Vec<(String, bool, Act)> = if i.fixed() || i == Island::Tray {
+        vec![]
+    } else if i.shrinks() {
+        vec![(tr("Off").into(), !on, show(None)), ("Icon".into(), on && small, show(Some(true))), ("Details".into(), on && !small, show(Some(false)))]
+    } else {
+        vec![(tr("Off").into(), !on, show(None)), (tr("On").into(), on, show(Some(false)))]
+    };
+    let w = items.len() as f32 * 76.0;
+    let Some(mut q) = l.row(name, "", w + 2.0 * ARROW + 10.0) else { return };
+    for (free, right, glyph, label) in [(ways.1, true, g::RIGHT, "Move right"), (ways.0, false, g::LEFT, "Move left")] {
+        let r = q.cut_right(ARROW).center(30.0, 30.0);
+        if free {
+            l.ui.icon_button(r, glyph, label, Act::Set(Rc::new(move |c| c.bar.shift(i, right)))).detail = name.into();
+        }
+    }
+    q.cut_right(10.0);
+    if !items.is_empty() {
+        let from = l.ui.out.spots.len();
+        l.ui.segments(rect(q.right() - w, q.cy() - 17.0, w, 34.0), &items);
+        l.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = name.into());
     }
 }
 

@@ -102,6 +102,15 @@ pub fn match_app(aumid: &str, exe: &str, apps: &[(&str, &str)]) -> Option<usize>
     })
 }
 
+/// The app a program belongs to if that app starts it by a script. All Windows knows of such a shortcut is
+/// `cmd.exe`, so the names decide: `Name` in the list and `…\Name.exe`. `apps` are `(id, name, program behind the shortcut)`.
+pub fn scripted(exe: &str, apps: &[(&str, &str, &str)]) -> Option<usize> {
+    let file = |p: &str| p.rsplit('\\').next().unwrap_or("").to_lowercase();
+    let name = file(exe);
+    let name = name.strip_suffix(".exe").filter(|n| !n.is_empty())?;
+    apps.iter().position(|a| matches!(file(a.2).as_str(), "cmd.exe" | "powershell.exe" | "pwsh.exe" | "wscript.exe") && a.1.to_lowercase() == name)
+}
+
 /// Which task owns a media session? Each window supplies (task, app id, executable).
 /// Some players publish only a file name. Two browser profiles can share that file.
 pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a str, &'a str)> + Clone) -> Option<&'a str> {
@@ -234,6 +243,15 @@ mod tests {
         assert_eq!(match_app("", r"C:\Steam\steamapps\common\World\steamworld.exe", &apps), None, "a game is not Steam");
         assert_eq!(match_app("", r"C:\Steam\steamreport.exe", &apps), None, "next to the app, not below it");
         assert_eq!(match_app("", r"C:\P\Other\gopher.exe", &apps), None, "too short a name to go by");
+    }
+    #[test]
+    fn an_app_started_by_a_script_owns_its_program() {
+        let apps = [("Cmd", "Command Prompt", r"C:\Windows\System32\cmd.exe"), ("Auto.1", "My App", r"C:\Windows\System32\cmd.exe"), ("Other", "Other", r"C:\P\Other.exe")];
+        // The pin leads to an old copy, the window is one of the new copy: both are the same app.
+        assert_eq!(scripted(r"C:\P\My App\old\My App.exe", &apps), Some(1));
+        assert_eq!(scripted(r"C:\P\My App\v2\my app.exe", &apps), Some(1));
+        assert_eq!(scripted(r"C:\Q\Other.exe", &apps), None, "not started by a script");
+        assert_eq!((scripted("", &apps), scripted("My App", &apps)), (None, None));
     }
     #[test]
     fn pins_that_cannot_be_started_are_exchanged() {
