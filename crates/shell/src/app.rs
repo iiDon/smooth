@@ -647,7 +647,7 @@ impl App {
             Tick::Rescan => {
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
-                    Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
+                    Some(What::Quick(Quick::Bluetooth) | What::System(Sys::Network)) => net::Cmd::Devices,
                     _ => return,
                 };
                 let _ = self.to.net.send(cmd);
@@ -1493,7 +1493,7 @@ impl App {
         }
         self.covered = covered;
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
+        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_) | What::System(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
         self.aside();
@@ -1692,7 +1692,7 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
-        let watch = matches!(w, What::Quick(Quick::Sound));
+        let watch = matches!(w, What::Quick(Quick::Sound) | What::System(Sys::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
@@ -1723,6 +1723,15 @@ impl App {
                     _ => {}
                 }
             }
+            What::System(p) => match p {
+                Sys::Display => drop(self.to.light.send(power::Cmd::Refresh)),
+                Sys::Power => drop(self.to.power.send(power::Pick::Refresh)),
+                Sys::Network => {
+                    let _ = self.to.net.send(net::Cmd::Refresh);
+                    self.after(Tick::Rescan, 0);
+                }
+                Sys::Sound | Sys::Windows => {}
+            },
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
@@ -1809,7 +1818,7 @@ impl App {
     }
     /// Whether this is already open, in any of its variants.
     pub fn is_open(&self, w: &What, monitor: isize) -> bool {
-        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(_), What::Quick(_)))))
+        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(_), What::Quick(_)) | (What::System(_), What::System(_)))))
     }
 
     // Things that happen to the user.

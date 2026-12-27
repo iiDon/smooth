@@ -105,6 +105,8 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// Opens the settings of Windows.
+    System,
 }
 
 impl Island {
@@ -122,10 +124,11 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::System,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// These are always there; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Apps | Island::Status | Island::System)
     }
 }
 
@@ -340,7 +343,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai, System],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -455,6 +458,11 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        if !self.bar.order.contains(&Island::System) {
+            // The button for the desktop keeps the corner, which it only has at the end.
+            let at = self.bar.order.len() - (self.bar.order.last() == Some(&Island::ShowDesktop)) as usize;
+            self.bar.order.insert(at, Island::System);
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -521,6 +529,14 @@ mod tests {
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
+    fn the_system_button_is_always_there() {
+        let order = |s: &str| Config::parse(&format!("[bar]\norder = {s}")).bar.order;
+        assert_eq!(order(r#"["status", "pill", "apps", "ai"]"#).last(), Some(&Island::System));
+        assert!(order(r#"["status", "pill", "apps", "show-desktop"]"#).ends_with(&[Island::System, Island::ShowDesktop]));
+        assert_eq!(order(r#"["system", "status", "pill", "apps"]"#)[0], Island::System, "it stays where it was dragged to");
+        assert!(Config::default().bar.order.contains(&Island::System) && Island::System.fixed());
+    }
+    #[test]
     fn languages_round_trip() {
         for lang in ["auto", "en", "pl", "ru"] {
             let c = Config::parse(&format!("[general]\nlanguage = \"{lang}\"\n"));
@@ -533,7 +549,7 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        for must in [Island::Pill, Island::Apps, Island::Status, Island::System] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());

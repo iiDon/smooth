@@ -6,7 +6,7 @@ use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
 
 /// Pages of Windows settings people look for, with words they might type.
-const PAGES: &[(&str, &str, char)] = &[
+pub const PAGES: &[(&str, &str, char)] = &[
     ("Display", "ms-settings:display", g::SCREEN),
     ("Sound", "ms-settings:sound", g::SPEAKER),
     ("Bluetooth and devices", "ms-settings:bluetooth", g::BLUETOOTH),

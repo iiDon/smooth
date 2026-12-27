@@ -34,6 +34,26 @@ fn page(p: Page) -> (char, &'static str) {
 }
 
 pub fn draw(ui: &mut Ui, p: Page) {
+    let newer = ui.st.update.newer().is_some();
+    let nav = Page::ALL.map(|x| {
+        let (glyph, name) = page(x);
+        Entry { what: What::Settings(x), glyph, name, on: x == p, dot: x == Page::About && newer }
+    });
+    frame(ui, smooth_core::APP, &nav, &|l| rows(l, p));
+}
+
+/// A page in the list on the left.
+pub(super) struct Entry {
+    pub what: What,
+    pub glyph: char,
+    pub name: &'static str,
+    pub on: bool,
+    /// There is something new on it.
+    pub dot: bool,
+}
+
+/// The pages on the left, the chosen one on the right. `fill` lists the rows of that one.
+pub(super) fn frame(ui: &mut Ui, title: &str, pages: &[Entry], fill: &dyn Fn(&mut List)) {
     let c = ui.c;
     let mut a = ui.p.area();
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
@@ -41,21 +61,19 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
-    ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+    ui.text(title, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
-    for x in Page::ALL {
+    for &Entry { ref what, glyph, name, on, dot } in pages {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
-        let on = x == p;
-        let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
         }
-        ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
+        ui.spot(r, name, 12.0, Act::Open(what.clone())).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
+        ui.p.icon(glyph, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
-        if x == Page::About && ui.st.update.newer().is_some() {
+        if dot {
             ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
         }
     }
@@ -63,24 +81,28 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(pages.iter().find(|x| x.on).map_or("", |x| x.name), head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
         let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
-        rows(&mut l, p);
+        fill(&mut l);
         1e5 - l.a.h
     };
     ui.out.body = Some((a, h + 12.0));
 }
 
 pub fn body(ui: &mut Ui, p: Page) {
+    list(ui, &|l| rows(l, p));
+}
+/// The scrolled part of a `frame`.
+pub(super) fn list(ui: &mut Ui, fill: &dyn Fn(&mut List)) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    fill(&mut List { ui, a, dry: false });
 }
 
-struct List<'u, 'a, 'p> {
-    ui: &'u mut Ui<'a, 'p>,
+pub(super) struct List<'u, 'a, 'p> {
+    pub ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
 }
@@ -88,7 +110,7 @@ struct List<'u, 'a, 'p> {
 type Pick<'x> = (&'x str, bool, Change);
 
 impl List<'_, '_, '_> {
-    fn section(&mut self, s: &str) {
+    pub fn section(&mut self, s: &str) {
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
@@ -96,7 +118,7 @@ impl List<'_, '_, '_> {
         }
     }
     /// Inline controls use the padded content area. A switch uses the entire card.
-    fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
+    pub fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
@@ -119,7 +141,7 @@ impl List<'_, '_, '_> {
     fn toggle(&mut self, title: &str, sub: &str, on: bool, f: fn(&mut Config)) {
         self.switch(title, sub, on, Act::Set(Rc::new(f)));
     }
-    fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
+    pub fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
         if let Some(r) = self.card(title, sub, 44.0) {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
         }
@@ -127,7 +149,7 @@ impl List<'_, '_, '_> {
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
         self.choose(title, sub, &items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect::<Vec<_>>());
     }
-    fn choose(&mut self, title: &str, sub: &str, items: &[(String, bool, Act)]) {
+    pub fn choose(&mut self, title: &str, sub: &str, items: &[(String, bool, Act)]) {
         let w = items.iter().map(|i| self.ui.p.measure(&i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
         let Some(q) = self.row(title, sub, w) else { return };
@@ -145,7 +167,7 @@ impl List<'_, '_, '_> {
         self.ui.p.icon(g::DOWN, rect(r.right() - 30.0, r.y, 20.0, r.h), 12.0, self.ui.c.dim);
         self.ui.button(r.inset(0.0, 0.0), None, label, Kind::Normal, Act::Open(What::Menu(menu))).detail = title.into();
     }
-    fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
+    pub fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
         let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
         if let Some(q) = self.row(title, sub, w) {
             self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail =
@@ -161,7 +183,20 @@ impl List<'_, '_, '_> {
             }
         }
     }
-    fn note(&mut self, s: &str) {
+    /// One of several, each with a row of its own.
+    pub fn option(&mut self, title: &str, on: bool, act: Act) {
+        let Some(r) = self.card(title, "", 24.0) else { return };
+        if on {
+            self.ui.p.icon(g::CHECK, rect(r.right() - ROW_PAD - 18.0, r.y, 18.0, r.h), 14.0, self.ui.c.accent);
+        }
+        self.ui.spot(r, title, ROW_RADIUS, act).role = Role::Radio(on);
+    }
+    pub fn slider(&mut self, title: &str, sub: &str, value: f32, slide: Slide) {
+        let Some(q) = self.row(title, sub, 310.0) else { return };
+        self.ui.slider(rect(q.right() - 300.0, q.cy() - 14.0, 236.0, 28.0), value, None, title, slide);
+        self.ui.right(&super::bar::percent(value), rect(q.right() - 56.0, q.y, 56.0, q.h), 12.5, 400, self.ui.c.dim);
+    }
+    pub fn note(&mut self, s: &str) {
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
@@ -192,6 +227,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::System => tr("Windows settings"),
     }
 }
 

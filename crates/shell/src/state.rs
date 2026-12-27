@@ -44,6 +44,8 @@ pub enum What {
     Menu(Menu),
     Tip(String),
     Settings(Page),
+    /// The settings of Windows itself.
+    System(Sys),
     Welcome(u8),
 }
 
@@ -89,6 +91,20 @@ pub enum Page {
 }
 impl Page {
     pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+}
+
+/// The pages of the settings of Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sys {
+    Display,
+    Sound,
+    Network,
+    Power,
+    /// What only Windows can show.
+    Windows,
+}
+impl Sys {
+    pub const ALL: [Sys; 5] = [Sys::Display, Sys::Sound, Sys::Network, Sys::Power, Sys::Windows];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
