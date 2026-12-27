@@ -630,6 +630,10 @@ pub fn app_button(ui: &mut Ui, t: &smooth_core::tasks::Task, r: Rect) {
     }
 }
 
+/// Whether the part of the bar with the apps has anything to show on a screen. While it is edited it always does.
+pub fn has_apps(st: &State, monitor: isize) -> bool {
+    st.cfg.bar.start_mark || st.editing || st.app_places(monitor) > 0 || !st.tasks_on(monitor).is_empty()
+}
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
@@ -641,17 +645,21 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         smooth_core::config::Align::Left => 0.0,
     };
     f.gap(5.0 + before);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
-        let act = match st.cfg.general.start_opens {
-            Opens::Smooth => Act::Toggle(What::Start),
-            other => Act::Start(other),
-        };
-        let s = ui.spot(a, tr("Start"), 11.0, act);
-        s.alt = Act::Open(What::Menu(Menu::Power));
-        s.pic = Some(START.into());
-    });
+    if st.cfg.bar.start_mark {
+        f.add(SLOT, |ui, r| {
+            let a = r.center(36.0, 32.0);
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+            let act = match st.cfg.general.start_opens {
+                Opens::Smooth => Act::Toggle(What::Start),
+                other => Act::Start(other),
+            };
+            let s = ui.spot(a, tr("Start"), 11.0, act);
+            s.alt = Act::Open(What::Menu(Menu::Power));
+            s.pic = Some(START.into());
+        });
+    } else if tasks.is_empty() && ctx.places == 0 {
+        f.gap(SLOT);
+    }
     for t in &tasks[..n] {
         f.add(SLOT, |ui, r| app_button(ui, t, r));
     }

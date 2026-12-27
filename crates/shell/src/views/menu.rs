@@ -103,6 +103,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v.extend(x.lengths().iter().map(|&l| line(bar.length(x) == l, super::settings::length_name(l), set(Box::new(move |c| c.bar.resize(x, l))))));
             }
             if x == Island::Apps {
+                v.push(None);
+                v.push(line(bar.start_mark, "Start icon", set(Box::new(|c| c.bar.start_mark ^= true))));
                 let places = st.app_places(monitor);
                 let name = st.monitors.iter().find(|m| m.0 == monitor).map_or(String::new(), |m| m.1.clone());
                 v.push(None);

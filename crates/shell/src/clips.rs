@@ -17,6 +17,7 @@ use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
 use smooth_platform::image::Pixels;
+use smooth_platform::snip::Taken;
 use smooth_platform::{apps, clipboard, keys, util, wins};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -302,8 +303,17 @@ impl App {
             smooth_platform::snip::take(chosen);
         });
     }
+    pub fn snipped(&mut self, t: Taken) {
+        match t {
+            Taken::Picture(p, place) => self.lift(p, place),
+            // They are in the list by way of the clipboard.
+            Taken::Words(Some(t)) => self.say(tr("Copied"), &t.split_whitespace().collect::<Vec<_>>().join(" ")),
+            Taken::Words(None) => self.say("No text found", "Draw the rectangle a little larger around it"),
+            Taken::Colour => crate::pick::colour(&self.link),
+        }
+    }
     /// It lifts off at once; writing it down takes longer than anybody wants to wait.
-    pub fn snipped(&mut self, p: Pixels, (l, t, r, b): (i32, i32, i32, i32)) {
+    fn lift(&mut self, p: Pixels, (l, t, r, b): (i32, i32, i32, i32)) {
         if !self.st.cfg.alerts.shots || !self.st.cfg.feeds.clipboard || self.game {
             return;
         }

@@ -259,6 +259,24 @@ pub fn frame(h: isize) -> Option<Rect> {
         Some(from(q))
     }
 }
+/// Where the windows of other programs are, front to back: left, top, right, bottom.
+pub fn seen() -> Vec<(i32, i32, i32, i32)> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe {
+            let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
+            let there = IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() && !click_through(ex) && !cloaked(h);
+            if there && pid(h) != std::process::id() && !matches!(class(h).as_str(), "Progman" | "WorkerW") {
+                (*(l.0 as *mut Vec<HWND>)).push(h);
+            }
+        }
+        true.into()
+    }
+    let mut all: Vec<HWND> = vec![];
+    unsafe {
+        let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
+    }
+    all.into_iter().filter_map(|h| frame(id(h))).map(|r| (r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32)).collect()
+}
 /// Where a window ends up when it is dropped somewhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Landing {

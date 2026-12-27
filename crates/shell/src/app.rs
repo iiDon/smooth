@@ -1175,7 +1175,7 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Snipped((p, place)) => self.snipped(p, place),
+            Msg::Snipped(t) => self.snipped(t),
             Msg::Wallpaper(small, accent, blurred, desks) => {
                 for (id, p) in desks {
                     let b = Bitmap::new(p.w, p.h, p.bgra);

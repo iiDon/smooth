@@ -334,6 +334,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
+            l.toggle("Start icon", "The first one among the apps. The Windows key works without it too", cfg.bar.start_mark, |c| c.bar.start_mark ^= true);
             l.pick("Apps stand", "When their part of the bar is wider than they need", picks!(cfg.bar.apps_align, bar.apps_align; "In the middle" => Align::Middle, "On the left" => Align::Left));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
@@ -423,7 +424,7 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
-            l.toggle("Screenshots", "Win+Shift+S and Print Screen: draw a rectangle, and it is copied", cfg.general.shot_keys, |c| c.general.shot_keys ^= true);
+            l.toggle("Screenshots", "Win+Shift+S and Print Screen. More ways to choose are at the top of the screen", cfg.general.shot_keys, |c| c.general.shot_keys ^= true);
             l.toggle(
                 "Win+V",
                 if cfg.feeds.clipboard { tr("What you copied, with pictures and a search") } else { tr("Needs “Remember what I copy”, under Privacy") },

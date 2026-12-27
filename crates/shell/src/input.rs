@@ -745,7 +745,7 @@ impl App {
         if i == Island::Apps {
             use smooth_core::config::Bar;
             let monitor = self.screens[n].m.id;
-            let places = (((want - 10.0) / Bar::SLOT - 1.0).round().max(0.0) as usize).clamp(Bar::PLACES.0, Bar::PLACES.1);
+            let places = (((want - 10.0) / Bar::SLOT - self.st.cfg.bar.before_apps() as f32).round().max(0.0) as usize).clamp(Bar::PLACES.0, Bar::PLACES.1);
             if places != self.st.app_places(monitor) {
                 let name = self.screens[n].m.name.clone();
                 self.set(|c| {

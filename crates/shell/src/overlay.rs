@@ -6,6 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
+use smooth_compose::glass::Tip;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::thumbs::Enter;
@@ -459,10 +460,22 @@ impl Overlay {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
-                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 20.0 } else { 11.0 }),
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
-                _ => layout::above(st, cx.ctx, p.from, s, 10.0),
+                _ => layout::above(st, cx.ctx, p.from, s, 18.0),
             }
+        };
+        // What belongs to something on the bar points at it.
+        let tip_of = |p: &Panel, r: Rect| {
+            let on_bar = if bottom { p.from.y > cx.ctx.h - layout::STRIP } else { p.from.y < layout::STRIP };
+            let points = match &p.what {
+                What::Menu(_) => on_bar,
+                What::System(_) => shown.moved.is_none() && p.from != Rect::default(),
+                w => !in_the_middle(w) && p.from != Rect::default(),
+            };
+            let (half, round) = if matches!(p.what, What::Tip(_)) { (7.0, 1.5) } else { (13.0, 2.5) };
+            let k = cx.scale;
+            points.then(|| Tip { x: (layout::tip(r, p.from.cx(), views::radius(&p.what, r.h) + half) * k).round(), half: (half * k).round(), round: round * k, up: !bottom })
         };
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         let of_pop = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens_more };
@@ -474,11 +487,14 @@ impl Overlay {
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what || shown.moving && movable(&p.what);
                     // From one app to the next the pointer is waiting for the pictures.
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
-                    s.update(cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
+                    let spring = if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) };
+                    s.update(cx, &p.what, r, dirty, spring)?;
+                    s.glass.point(tip_of(&p, r), spring)?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
                     let s = Surface::new(cx, &self.style, size, &p.what, r, anchor)?;
+                    s.glass.point(tip_of(&p, r), None)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),

@@ -248,6 +248,8 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// The first icon among the apps, which opens Start.
+    pub start_mark: bool,
     /// An arrow that opens the programs in the background, as the taskbar of Windows has.
     pub tray_arrow: bool,
     /// How many places the apps have on a screen, by its name. An empty place is there for the next app, so nothing
@@ -338,6 +340,10 @@ impl Bar {
     pub const PLACES: (usize, usize) = (2, 60);
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
+    /// How many places come before the first app.
+    pub fn before_apps(&self) -> usize {
+        self.start_mark as usize
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -474,6 +480,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            start_mark: true,
             tray_arrow: true,
             app_places: BTreeMap::new(),
             apps_align: Align::Middle,

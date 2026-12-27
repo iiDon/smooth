@@ -367,16 +367,16 @@ fn framed(ui: &Ui, b: &smooth_compose::Bitmap, a: Rect) {
     ui.p.stroke(r, q, 1.0, ui.c.line);
 }
 
-const SHOT_W: f32 = 380.0;
-const SHOT_PAD: f32 = 10.0;
-const SHOT_FOOT: f32 = 40.0;
+const SHOT_W: f32 = 224.0;
+const SHOT_PAD: f32 = 8.0;
+const SHOT_FOOT: f32 = 34.0;
 
 fn shot_item(st: &State) -> Option<&StashItem> {
     st.stash.get(st.shot?.id)
 }
 pub fn shot_size(st: &State) -> (f32, f32) {
     let shape = shot_item(st).and_then(|i| i.picture).map_or(0.6, |p| p.h as f32 / p.w.max(1) as f32);
-    (SHOT_W, SHOT_PAD + ((SHOT_W - 2.0 * SHOT_PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT + SHOT_PAD)
+    (SHOT_W, SHOT_PAD + ((SHOT_W - 2.0 * SHOT_PAD) * shape).clamp(54.0, 124.0).round() + 6.0 + SHOT_FOOT + SHOT_PAD)
 }
 /// The screenshot preview, ready to drag away, draw on, keep or delete.
 pub fn shot(ui: &mut Ui) {
@@ -385,15 +385,15 @@ pub fn shot(ui: &mut Ui) {
     let Some(p) = i.face() else { return };
     let mut a = ui.p.area().inset(SHOT_PAD, SHOT_PAD);
     let mut foot = a.cut_bottom(SHOT_FOOT);
-    a.cut_bottom(8.0);
-    ui.p.fill(a, 18.0, c.well);
+    a.cut_bottom(6.0);
+    ui.p.fill(a, 14.0, c.well);
     if let Some(b) = st.icon(&format!("{BIG}{p}")) {
         let (w, h) = (b.w as f32, b.h as f32);
         let k = (a.w / w).min(a.h / h).min(2.0);
         let r = a.center(w * k, h * k);
-        ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { 18.0 } else { 6.0 }, 1.0);
+        ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { 14.0 } else { 5.0 }, 1.0);
     }
-    let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), 18.0, Act::Edit(p.into()));
+    let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), 14.0, Act::Edit(p.into()));
     s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
     s.take = Some(i.id);
     // Light over it would only dull the picture.
@@ -405,10 +405,10 @@ pub fn shot(ui: &mut Ui) {
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
         (g::EDIT, tr("Draw on it"), Act::Edit(p.into())),
     ] {
-        ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
+        ui.icon_button(foot.cut_right(28.0).center(28.0, 28.0), glyph, label, act);
     }
-    foot.cut_left(8.0);
+    foot.cut_left(6.0);
     foot.cut_right(4.0);
-    ui.text(tr("Copied"), rect(foot.x, foot.y + 3.0, foot.w, 19.0), 13.0, 600, c.text);
-    ui.text(&about(i), rect(foot.x, foot.y + 21.0, foot.w, 16.0), 11.5, 400, c.dim);
+    ui.text(tr("Copied"), rect(foot.x, foot.y + 1.0, foot.w, 17.0), 12.5, 600, c.text);
+    ui.text(&about(i), rect(foot.x, foot.y + 17.0, foot.w, 15.0), 11.0, 400, c.dim);
 }

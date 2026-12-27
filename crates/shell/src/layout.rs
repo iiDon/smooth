@@ -24,11 +24,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     let places = st.app_places(ctx.monitor);
+    // Without the Start mark there may be nothing at all to show.
+    items.retain(|i| i.kind != Island::Apps || bar::has_apps(st, ctx.monitor));
     // One place of a fixed number goes to the arrow, if they are not enough.
     let want = if places > 0 && n > places { places - 1 } else { n };
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
+        let (least, room) = (10.0 + bar::SLOT * st.cfg.bar.before_apps() as f32, ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room).min(want);
         // Empty places are the first to go.
         ctx.places = places.min(((room - least) / bar::SLOT).max(0.0) as usize);
@@ -82,7 +84,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
+    let gap = if st.cfg.bar.magnify { 17.0 } else { 15.0 };
     let inset = MARGIN + bar::PILL_H + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
@@ -102,10 +104,18 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     if if bottom { y > ctx.h - STRIP } else { y < STRIP } {
-        return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), s, 4.0);
+        return above(st, ctx, rect(x, if bottom { ctx.h - STRIP } else { STRIP }, 0.0, 0.0), s, 11.0);
     }
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
+}
+/// Where the tip of a panel at `r` points when it belongs to something at `x`, with `side` units to its left and right.
+/// The round corners cannot carry it.
+pub fn tip(r: Rect, x: f32, side: f32) -> f32 {
+    if r.w <= side * 2.0 {
+        return r.cx();
+    }
+    x.clamp(r.x + side, r.right() - side)
 }
 /// Where it was dragged to, but all of it on the screen.
 pub fn on_screen(ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
@@ -203,7 +213,8 @@ mod tests {
             let r = popover(&st, ctx, button, size);
             assert_eq!((r.w, r.h), size);
             assert_eq!(r.cx(), button.cx());
-            assert_eq!(r.bottom(), ctx.h - MARGIN - bar::PILL_H - 10.0);
+            // Room for the tip that points at the button.
+            assert_eq!(r.bottom(), ctx.h - MARGIN - bar::PILL_H - 15.0);
         }
     }
     #[test]
@@ -305,6 +316,23 @@ mod tests {
         }
     }
     #[test]
+    fn the_start_mark_can_go() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.monitors = vec![(0, "A".into())];
+        let apps = |ctx: &mut Ctx, st: &State| islands(st, &sh, ctx, None).iter().find(|i| i.0 == Island::Apps).map(|i| i.1.w);
+        st.tasks = (0..3).map(|i| smooth_core::tasks::Task { id: format!("a{i}"), windows: vec![], pinned: true }).collect();
+        let with = apps(&mut ctx, &st).unwrap();
+        st.cfg.bar.start_mark = false;
+        assert_eq!((apps(&mut ctx, &st), ctx.apps), (Some(with - bar::SLOT), 3));
+        st.tasks.clear();
+        assert_eq!(apps(&mut ctx, &st), None, "nothing is left of it on a screen without apps");
+        st.editing = true;
+        assert_eq!(apps(&mut ctx, &st), Some(10.0 + bar::SLOT), "but it can be edited");
+        (st.editing, _) = (false, st.cfg.bar.app_places.insert("A".into(), 6));
+        assert_eq!(apps(&mut ctx, &st), Some(10.0 + 6.0 * bar::SLOT));
+    }
+    #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
         let mut st = screen(0.0, 0.0).1;
@@ -319,6 +347,12 @@ mod tests {
             let (first, last) = (v[0].1, v[v.len() - 1].1);
             assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
         }
+    }
+    #[test]
+    fn a_tip_points_at_its_button_but_leaves_the_corners_alone() {
+        let r = rect(100.0, 50.0, 300.0, 200.0);
+        assert_eq!([220.0, 90.0, 900.0].map(|x| tip(r, x, 39.0)), [220.0, 139.0, 361.0]);
+        assert_eq!(tip(rect(10.0, 0.0, 20.0, 20.0), 12.0, 17.0), 20.0, "a narrow one has it in the middle");
     }
     #[test]
     fn a_dragged_panel_stays_on_the_screen() {
