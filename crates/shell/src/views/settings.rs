@@ -333,6 +333,18 @@ fn rows(l: &mut List, p: Page) {
                 island_row(l, i);
             }
             l.toggle("Arrow for apps in the background", "Next to the network and the volume, as in Windows", cfg.bar.tray_arrow, |c| c.bar.tray_arrow ^= true);
+            let monitor = l.ui.ctx.monitor;
+            if let Some((_, name)) = st.monitors.iter().find(|m| m.0 == monitor) {
+                let n = st.tray_places(monitor);
+                let to = |n: usize| {
+                    let name = name.clone();
+                    Act::Set(Rc::new(move |c: &mut Config| {
+                        c.bar.tray_places.insert(name.clone(), n);
+                    }))
+                };
+                l.step("Of them on the bar of this screen", &n.to_string(), to(n.saturating_sub(1)), to((n + 1).min(super::quick::loose(st, monitor).len())));
+                l.note("Drag one from behind the arrow onto the bar to have it there, and up from the bar to put it back. Making that part of the bar wider brings more of them.");
+            }
             let tray = super::quick::tray(st);
             if !tray.is_empty() {
                 l.section(tr("Tray icons"));

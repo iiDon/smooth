@@ -767,6 +767,17 @@ impl Overlay {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
     }
+    /// Something is being carried off the bar, and must not go under an open panel.
+    pub fn bar_on_top(&self, on: bool) {
+        let _ = self.bars.Parent().and_then(|p| p.Children()).and_then(|kids| {
+            kids.Remove(&self.bars)?;
+            if on {
+                kids.InsertAbove(&self.bars, &self.panels)
+            } else {
+                kids.InsertBelow(&self.bars, &self.panels)
+            }
+        });
+    }
     /// How wide an island would be.
     pub fn width(&self, st: &State, i: Island) -> f32 {
         views::bar::size(st, &self.gfx.shared, self.ctx, i).0

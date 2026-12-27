@@ -2,6 +2,7 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -17,6 +18,55 @@ pub fn tray(st: &State) -> Vec<usize> {
     let order = &st.cfg.bar.tray_order;
     v.sort_by_key(|i| order.iter().position(|k| *k == st.tray[*i].pin_key).unwrap_or(order.len()));
     v
+}
+
+/// The programs in the background that can stand beside the arrow. Pinned ones have an island of their own.
+pub fn loose(st: &State, monitor: isize) -> Vec<usize> {
+    let mut v = tray(st);
+    if st.cfg.bar.order.contains(&Island::Tray) && st.island_on(Island::Tray, monitor) {
+        v.retain(|i| !st.cfg.bar.tray_pins.contains(&st.tray[*i].pin_key));
+    }
+    v
+}
+/// Those beside the arrow on a screen.
+pub fn beside(st: &State, ctx: Ctx) -> Vec<usize> {
+    let mut v = loose(st, ctx.monitor);
+    // They never take more than a good part of a narrow screen.
+    v.truncate(st.tray_places(ctx.monitor).min((ctx.w * 0.4 / super::bar::BESIDE) as usize));
+    v
+}
+/// Whether there is room for one more.
+pub fn has_room(st: &State, ctx: Ctx) -> bool {
+    let n = beside(st, ctx).len();
+    n < smooth_core::config::Bar::BESIDE.min((ctx.w * 0.4 / super::bar::BESIDE) as usize)
+}
+/// The place where something lands when it is let go.
+pub(super) fn landing(ui: &Ui, q: Rect) {
+    let r = q.center(27.0, 29.0);
+    ui.p.fill(r, 9.0, ui.c.accent.alpha(0.24));
+    ui.p.stroke(r.inset(0.5, 0.5), 8.5, 1.2, ui.c.accent.alpha(0.75));
+}
+/// The rest of them.
+pub fn behind(st: &State, ctx: Ctx) -> Vec<usize> {
+    let out = beside(st, ctx);
+    tray(st).into_iter().filter(|i| !out.contains(i)).collect()
+}
+
+/// Room for one icon behind the arrow, and around all of them.
+const CELL: f32 = 36.0;
+const EDGE: f32 = 12.0;
+/// How many of `n` icons stand side by side: about as many as makes a pleasant shape, with few gaps in the last row.
+fn columns(n: usize) -> usize {
+    let bad = |c: usize| (c * n.div_ceil(c) - n) as f32 + (c as f32 - (n as f32 * 1.6).sqrt()).abs();
+    (4..=8).min_by(|a, b| bad(*a).total_cmp(&bad(*b))).unwrap_or(4)
+}
+#[test]
+fn no_icon_is_left_alone_in_a_row() {
+    for n in 5..=60 {
+        let c = columns(n);
+        assert!(n % c != 1, "{n} in {c}");
+    }
+    assert_eq!((columns(17), columns(16), columns(12), columns(3)), (6, 4, 4, 4));
 }
 
 pub(super) fn tray_label(st: &State, i: usize) -> String {
@@ -44,6 +94,10 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     // A picture of its own, so that it can be lifted and the others glide out of its way.
     let picture = format!("tray:{i}");
     let own = ui.st.icon(&picture).map(|b| (b, tray_key(ui.st, i)));
+    // The place of the one that is in the air, unless it is about to go to the other side.
+    if ui.st.tray_drop.is_none() && ui.st.tray_held.as_ref().is_some_and(|k| *k == ui.st.tray[i].pin_key) {
+        landing(ui, q);
+    }
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
@@ -79,11 +133,18 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
+            let n = behind(st, ctx).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
-        Quick::Background => PAD * 2.0 + 44.0 + tray(st).len().div_ceil(TRAY_COLS).max(1) as f32 * 42.0,
+        Quick::Background => {
+            let n = behind(st, ctx).len();
+            if n == 0 {
+                return (230.0, 52.0);
+            }
+            let c = columns(n);
+            return (c as f32 * CELL + EDGE * 2.0, n.div_ceil(c) as f32 * CELL + EDGE * 2.0);
+        }
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
@@ -105,19 +166,21 @@ pub fn draw(ui: &mut Ui, q: Quick) {
                 ui.out.body = Some((a, n as f32 * 46.0));
             }
         }
+        // Nothing but the icons: whoever opens it knows what it is.
         Quick::Background => {
-            let mut a = a;
-            let mut heading = a.cut_top(34.0).inset(4.0, 0.0);
-            a.cut_top(10.0);
-            let label = tr("Pin icons");
-            let width = ui.p.measure(label, 13.0, 600) + 40.0;
-            ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
-            ui.text(tr("In the background"), heading, 15.0, 600, ui.c.text);
-            let icons = tray(ui.st);
-            if icons.is_empty() {
-                ui.center(tr("No tray icons"), a, 13.0, 400, ui.c.dim);
+            let icons = behind(ui.st, ui.ctx);
+            if ui.st.tray_drop == Some((ui.ctx.monitor, Landing::Behind)) {
+                ui.p.stroke(ui.p.area().inset(1.5, 1.5), 18.5, 2.0, ui.c.accent);
             }
-            tray_grid(ui, &mut a, &icons);
+            if icons.is_empty() {
+                let words = if tray(ui.st).is_empty() { tr("No tray icons") } else { "All of them are on the bar" };
+                return ui.center(words, ui.p.area(), 13.0, 400, ui.c.dim);
+            }
+            let c = columns(icons.len());
+            for (n, i) in icons.into_iter().enumerate() {
+                let r = rect(EDGE + (n % c) as f32 * CELL, EDGE + (n / c) as f32 * CELL, CELL, CELL);
+                tray_icon(ui, i, r.center(CELL - 2.0, CELL - 2.0));
+            }
         }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
@@ -252,7 +315,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     } else {
         shortcuts(ui, tiles);
     }
-    let icons = tray(st);
+    let icons = behind(st, ui.ctx);
     if !icons.is_empty() {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
         let label = tr("Pin icons");

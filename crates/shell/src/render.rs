@@ -235,7 +235,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
-        "tray-quick" | "tray-pins" | "tray-bar" | "tray-arrow" => {
+        "tray-quick" | "tray-pins" | "tray-bar" | "tray-arrow" | "tray-beside" | "tray-beside-in" | "tray-beside-out" | "tray-beside-up" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -254,6 +254,29 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.tray.push(icon);
                 if matches!(i, 0 | 2 | 3) {
                     st.cfg.bar.toggle_tray_pin(id);
+                }
+            }
+            if name == "tray-arrow" || name.starts_with("tray-beside") {
+                // As many as somebody has who never quits anything, four of them on the bar.
+                st.cfg.bar.tray_pins.clear();
+                let have = st.tray.len().max(1);
+                for n in st.tray.len()..17 {
+                    let (mut icon, same) = (st.tray[n % have].clone(), st.icons.borrow().get(&format!("tray:{}", n % have)).cloned().flatten());
+                    icon.pin_key = format!("{n}");
+                    st.icons.borrow_mut().insert(format!("tray:{n}"), same);
+                    st.tray.push(icon);
+                }
+                st.monitors = vec![(1, "A".into())];
+                if name.starts_with("tray-beside") {
+                    match name {
+                        "tray-beside-in" => (st.tray_held, st.tray_drop) = (Some("9".into()), Some((1, crate::state::Landing::Beside(2)))),
+                        "tray-beside-out" => (st.tray_held, st.tray_drop) = (Some("MSEdge".into()), Some((1, crate::state::Landing::Behind))),
+                        "tray-beside-up" => st.tray_held = Some("MSEdge".into()),
+                        _ => {}
+                    }
+                    st.cfg.bar.tray_places.insert("A".into(), 4);
+                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
+                    return Some(vec![]);
                 }
             }
             match name {

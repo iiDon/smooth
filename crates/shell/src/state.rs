@@ -66,6 +66,14 @@ pub enum Quick {
     Power,
 }
 
+/// The place for a program in the background that is being dragged to the other side of the arrow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Landing {
+    /// Beside the arrow, before the one with this number.
+    Beside(usize),
+    Behind,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
@@ -493,6 +501,8 @@ pub struct State {
     pub picked: Option<isize>,
     /// The program in the background that is being moved.
     pub tray_held: Option<String>,
+    /// Where it would go if it were let go now, and on which screen.
+    pub tray_drop: Option<(isize, Landing)>,
     pub claude_ready: bool,
     pub autostart: bool,
 }
@@ -583,6 +593,7 @@ impl State {
             spread: vec![],
             picked: None,
             tray_held: None,
+            tray_drop: None,
             claude_ready: false,
             autostart: false,
         }
@@ -661,6 +672,11 @@ impl State {
     pub fn app_places(&self, monitor: isize) -> usize {
         let name = self.monitors.iter().find(|m| m.0 == monitor).map(|m| &m.1);
         name.and_then(|n| self.cfg.bar.app_places.get(n)).copied().unwrap_or(0)
+    }
+    /// How many programs in the background stand beside the arrow on a screen.
+    pub fn tray_places(&self, monitor: isize) -> usize {
+        let name = self.monitors.iter().find(|m| m.0 == monitor).map(|m| &m.1);
+        name.and_then(|n| self.cfg.bar.tray_places.get(n)).copied().unwrap_or(0)
     }
     /// Whether an island belongs on the bar of that screen.
     pub fn island_on(&self, i: Island, monitor: isize) -> bool {

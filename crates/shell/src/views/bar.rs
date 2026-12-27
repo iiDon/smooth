@@ -17,6 +17,8 @@ pub const H: f32 = 40.0;
 pub const PILL_H: f32 = H;
 /// Where two lines of text go.
 const LINES: (f32, f32) = (3.0, 20.0);
+/// Room for a program in the background, beside the arrow.
+pub const BESIDE: f32 = 28.0;
 /// The least room for an app.
 pub const SLOT: f32 = smooth_core::config::Bar::SLOT;
 /// The sprite of the mark, among those of the apps.
@@ -487,8 +489,33 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             if st.cfg.bar.tray_arrow {
                 chunk(f, tr("In the background"), String::new(), Act::Toggle(What::Quick(Quick::Background)), &mut |f| {
-                    f.icon(if st.cfg.bar.edge == Edge::Top { g::DOWN } else { g::UP }, 12.0, c.text)
+                    let glyph = if st.cfg.bar.edge == Edge::Top { g::DOWN } else { g::UP };
+                    // What is lifted off the bar can be dropped here, and it shows when that is about to happen.
+                    let lifted = st.tray_held.as_ref().is_some_and(|k| super::quick::beside(st, ctx).iter().any(|i| st.tray[*i].pin_key == *k));
+                    let over = st.tray_drop == Some((ctx.monitor, Landing::Behind));
+                    f.add(14.0, |ui, r| {
+                        if over || lifted {
+                            ui.p.circle(r.cx(), r.cy(), if over { 17.0 } else { 14.0 }, c.accent.alpha(if over { 0.9 } else { 0.22 }));
+                        }
+                        ui.p.icon(glyph, r, 12.0, if over { c.on_accent } else { c.text });
+                    })
                 });
+            }
+            let gap = st.tray_drop.and_then(|(m, d)| match d {
+                Landing::Beside(at) if m == ctx.monitor => Some(at),
+                _ => None,
+            });
+            // The others step aside for what is held above them.
+            let landing = |f: &mut Flow| f.add(BESIDE, |ui, r| super::quick::landing(ui, r));
+            let icons = super::quick::beside(st, ctx);
+            for (n, &i) in icons.iter().enumerate() {
+                if gap == Some(n) {
+                    landing(f);
+                }
+                f.add(BESIDE, |ui, r| super::quick::tray_icon(ui, i, r.center(BESIDE, 32.0)));
+            }
+            if gap.is_some_and(|at| at >= icons.len()) {
+                landing(f);
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {

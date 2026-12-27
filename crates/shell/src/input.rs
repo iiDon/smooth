@@ -140,7 +140,7 @@ impl App {
                     return;
                 }
                 let tray = |a: &App| match a.screens[n].spot(*slot, *place).map(|(s, _)| &s.act) {
-                    Some(Act::Tray(i)) if a.panel().is_some() => a.st.tray.get(*i).map(|t| t.pin_key.clone()).filter(|k| !k.is_empty()),
+                    Some(Act::Tray(i)) if a.panel().is_some() || *slot == Slot::Bar(Island::Status) => a.st.tray.get(*i).map(|t| t.pin_key.clone()).filter(|k| !k.is_empty()),
                     _ => None,
                 };
                 match (slot, drag.clone()) {
@@ -152,6 +152,7 @@ impl App {
                         let name = format!("tray:{}", key.as_deref().unwrap_or_default());
                         self.st.tray_held = key;
                         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.lift(cx, &name));
+                        self.screens[n].bar_on_top(matches!(slot, Slot::Bar(_)));
                         self.grab = Grab::Tray(slot, grip);
                         self.drag_tray(n, slot, grip, x, y);
                     }
@@ -512,7 +513,8 @@ impl App {
                 Grab::Text(*f, slot)
             }
             _ => {
-                if button == Button::Left && matches!(slot, Slot::Bar(_)) {
+                // A program in the background gives way itself, not the whole island around it.
+                if button == Button::Left && matches!(slot, Slot::Bar(_)) && !matches!(spot.act, Act::Tray(_)) {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
@@ -603,7 +605,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
-            Grab::Tray(slot, _) => self.drop_tray(slot),
+            Grab::Tray(slot, _) => self.drop_tray(n, slot, false),
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -638,7 +640,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
-            Grab::Tray(slot, _) => self.drop_tray(slot),
+            Grab::Tray(slot, _) => self.drop_tray(0, slot, true),
             Grab::Text(..) | Grab::Length(..) => {}
         }
     }
@@ -723,6 +725,15 @@ impl App {
         let (cx, cy) = (x - dx, y - dy);
         let scale = self.screens[n].scale;
         let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.carry_to(&format!("tray:{key}"), cx - s.rect.x, cy - s.rect.y, scale));
+        // Show where it would land on the other side of the arrow.
+        let to = self.tray_target(n, slot, cx, cy).map(|d| (self.screens[n].m.id, d));
+        if to != self.st.tray_drop {
+            self.st.tray_drop = to;
+            self.dirty |= topic::TRAY;
+        }
+        if to.is_some() {
+            return;
+        }
         let Some(s) = self.screens[n].surface(slot) else { return };
         let places = s.page.out.spots.iter().filter_map(|p| match p.act {
             Act::Tray(i) => Some((i, (p.r.cx() + s.rect.x - cx).hypot(p.r.cy() + s.rect.y - cy))),
@@ -731,14 +742,51 @@ impl App {
         // Not before it is well over the other place, or two of them would swap back and forth.
         let Some((i, _)) = places.filter(|p| p.1 < 17.0).min_by(|a, b| a.1.total_cmp(&b.1)) else { return };
         let Some(to) = self.st.tray.get(i).map(|t| t.pin_key.clone()).filter(|k| *k != key && !k.is_empty()) else { return };
-        let shown: Vec<String> = crate::views::quick::tray(&self.st).into_iter().map(|i| self.st.tray[i].pin_key.clone()).collect();
+        let shown = self.loose(n);
         self.st.cfg.bar.move_tray(&shown, &key, &to);
         self.dirty |= topic::TRAY;
     }
-    fn drop_tray(&mut self, slot: Slot) {
-        self.st.tray_held = None;
+    /// The programs in the background that have no island of their own on a screen, by their keys.
+    fn loose(&self, n: usize) -> Vec<String> {
+        crate::views::quick::loose(&self.st, self.screens[n].m.id).into_iter().map(|i| self.st.tray[i].pin_key.clone()).collect()
+    }
+    /// Where a program in the background goes when it is let go with its middle at that point: from behind the arrow to
+    /// the bar, or from there back. `None`: it stays on its side.
+    fn tray_target(&self, n: usize, slot: Slot, x: f32, y: f32) -> Option<Landing> {
+        let s = &self.screens[n];
+        let hit = s.hit(&self.st, x, y);
+        let r = s.island(Island::Status)?;
+        let on_the_bar = matches!(hit, Some((Slot::Bar(_), _)));
+        match slot {
+            Slot::Pop if on_the_bar && x > r.x - 20.0 && x < r.right() + 20.0 && crate::views::quick::has_room(&self.st, s.ctx) => {
+                let bar = s.surface(Slot::Bar(Island::Status))?;
+                Some(Landing::Beside(bar.page.out.spots.iter().filter(|p| matches!(p.act, Act::Tray(_)) && p.r.cx() + bar.rect.x < x).count()))
+            }
+            Slot::Bar(Island::Status) => {
+                let arrow = hit.and_then(|(slot, p)| s.spot(slot, p?)).is_some_and(|(p, _)| matches!(p.act, Act::Toggle(What::Quick(Quick::Background))));
+                (arrow || !on_the_bar && (y - r.cy()).abs() > r.h * 0.8).then_some(Landing::Behind)
+            }
+            _ => None,
+        }
+    }
+    /// Let go of it, or `never` mind.
+    fn drop_tray(&mut self, n: usize, slot: Slot, never: bool) {
+        let to = self.st.tray_drop.take().filter(|_| !never);
+        if let (Some(key), Some((_, to)), true) = (self.st.tray_held.take(), to, n < self.screens.len()) {
+            let there = crate::views::quick::beside(&self.st, self.screens[n].ctx).len();
+            let (place, many) = match to {
+                Landing::Beside(at) => (at, there + 1),
+                Landing::Behind => (there.saturating_sub(1), there.saturating_sub(1)),
+            };
+            let (shown, name) = (self.loose(n), self.screens[n].m.name.clone());
+            self.set(|c| {
+                c.bar.put_tray(&shown, &key, place);
+                c.bar.tray_places.insert(name, many);
+            });
+        }
         for s in &mut self.screens {
             let _ = s.with(&self.st, self.motion, slot, |cx, s| s.page.land(cx));
+            s.bar_on_top(false);
         }
         // Written down once, at the end.
         self.keep_settings();
@@ -754,6 +802,35 @@ impl App {
                 let name = self.screens[n].m.name.clone();
                 self.set(|c| {
                     c.bar.app_places.insert(name, places);
+                });
+            }
+            return;
+        }
+        if i == Island::Status {
+            // First comes the date, and then one program in the background after the other.
+            use smooth_core::config::{Bar, Length};
+            let (monitor, name) = (self.screens[n].m.id, self.screens[n].m.name.clone());
+            let (now, there) = (self.st.cfg.bar.length(i), self.st.tray_places(monitor));
+            let bare = |a: &mut App, l| {
+                a.st.cfg.bar.tray_places.insert(name.clone(), 0);
+                a.st.cfg.bar.resize(i, l);
+                a.screens[n].width(&a.st, i)
+            };
+            let (short, full) = (bare(self, Length::Short), bare(self, Length::Full));
+            self.st.cfg.bar.resize(i, now);
+            self.st.cfg.bar.tray_places.insert(name.clone(), there);
+            let length = match now {
+                Length::Short if there > 0 => now,
+                _ if want < (short + full) / 2.0 => Length::Short,
+                _ => Length::Full,
+            };
+            let more = (want - if length == Length::Short { short } else { full }) / crate::views::bar::BESIDE;
+            let most = self.loose(n).len().min(Bar::BESIDE);
+            let places = (more.round().max(0.0) as usize).min(most);
+            if (length, places) != (now, there) {
+                self.set(|c| {
+                    c.bar.resize(i, length);
+                    c.bar.tray_places.insert(name, places);
                 });
             }
             return;

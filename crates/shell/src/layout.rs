@@ -164,6 +164,43 @@ mod tests {
     }
 
     #[test]
+    fn programs_stand_beside_the_arrow_or_behind_it() {
+        use crate::views::quick::{behind, beside};
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.monitors = vec![(ctx.monitor, "A".into())];
+        for i in 0..10 {
+            let mut icon = smooth_platform::tray::Icon::default();
+            icon.pin_key = format!("app:{i}");
+            icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.tray.push(icon);
+        }
+        let bare = bar::size(&st, &sh, ctx, Island::Status).0;
+        for n in 0..=12 {
+            st.cfg.bar.tray_places.insert("A".into(), n);
+            let (out, rest) = (beside(&st, ctx), behind(&st, ctx));
+            assert_eq!((out.len(), rest.len()), (n.min(10), 10 - n.min(10)));
+            assert!(out.iter().all(|i| !rest.contains(i)));
+            assert_eq!(bar::size(&st, &sh, ctx, Island::Status).0, bare + bar::BESIDE * n.min(10) as f32);
+        }
+        // The arrangement says which ones, and one with an island of its own is not there twice.
+        st.cfg.bar.tray_places.insert("A".into(), 2);
+        st.cfg.bar.tray_order = vec!["app:7".into(), "app:3".into()];
+        assert_eq!(beside(&st, ctx), [7, 3]);
+        st.cfg.bar.toggle_tray_pin("app:7");
+        assert_eq!(beside(&st, ctx), [3, 0]);
+        // One in the air opens a place, and landing there changes nothing any more.
+        let wide = bar::size(&st, &sh, ctx, Island::Status).0;
+        for at in 0..=2 {
+            st.tray_drop = Some((ctx.monitor, crate::state::Landing::Beside(at)));
+            assert_eq!(bar::size(&st, &sh, ctx, Island::Status).0, wide + bar::BESIDE);
+        }
+        st.tray_drop = None;
+        // On another screen they are all behind the arrow.
+        assert!(beside(&st, Ctx { monitor: 99, ..ctx }).is_empty());
+    }
+
+    #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {

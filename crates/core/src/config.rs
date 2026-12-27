@@ -269,6 +269,9 @@ pub struct Bar {
     pub start_mark: bool,
     /// An arrow that opens the programs in the background, as the taskbar of Windows has.
     pub tray_arrow: bool,
+    /// How many of the programs in the background stand beside the arrow on a screen, by its name: the first ones of
+    /// `tray_order`. The rest are behind it.
+    pub tray_places: BTreeMap<String, usize>,
     /// How many places the apps have on a screen, by its name. An empty place is there for the next app, so nothing
     /// moves when one is opened; what does not fit is behind the arrow. Without a number there are as many as needed.
     pub app_places: BTreeMap<String, usize>,
@@ -322,10 +325,16 @@ impl Bar {
     }
     /// Put one of the programs in the background in the place of another. `shown` are the keys in the order they have now.
     pub fn move_tray(&mut self, shown: &[String], key: &str, to: &str) {
-        let (Some(from), Some(at)) = (shown.iter().position(|k| k == key), shown.iter().position(|k| k == to)) else { return };
+        if let Some(at) = shown.iter().position(|k| k == to) {
+            self.put_tray(shown, key, at);
+        }
+    }
+    /// The same with the number of the place.
+    pub fn put_tray(&mut self, shown: &[String], key: &str, at: usize) {
+        let Some(from) = shown.iter().position(|k| k == key) else { return };
         let mut v = shown.to_vec();
         let k = v.remove(from);
-        v.insert(at, k);
+        v.insert(at.min(v.len()), k);
         // Programs that do not run now keep their place among the known ones: at the end.
         v.extend(self.tray_order.iter().filter(|k| !shown.contains(k)).cloned().collect::<Vec<_>>());
         self.tray_order = v;
@@ -355,6 +364,8 @@ impl Bar {
     pub const MAIN: &str = "main";
     pub const SLOT: f32 = 42.0;
     pub const PLACES: (usize, usize) = (2, 60);
+    /// The most programs in the background beside the arrow.
+    pub const BESIDE: usize = 30;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
     /// How many places come before the first app.
@@ -545,6 +556,7 @@ impl Default for Bar {
             tray_pins: vec![],
             start_mark: true,
             tray_arrow: true,
+            tray_places: BTreeMap::new(),
             app_places: BTreeMap::new(),
             apps_align: Align::Middle,
             screens: BTreeMap::new(),
@@ -659,6 +671,8 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.bar.tray_places.retain(|_, n| *n > 0);
+        self.bar.tray_places.values_mut().for_each(|n| *n = (*n).min(Bar::BESIDE));
         self.bar.app_places.values_mut().for_each(|n| *n = (*n).clamp(Bar::PLACES.0, Bar::PLACES.1));
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -776,6 +790,12 @@ mod tests {
         b.move_tray(&keys("bcad"), "d", "b");
         assert_eq!(b.tray_order, keys("dbcax"));
         b.move_tray(&keys("dbca"), "?", "b");
+        let before = b.tray_order.clone();
+        b.put_tray(&before, &before[3].clone(), 0);
+        assert_eq!((&b.tray_order[0], &b.tray_order[1..4], b.tray_order.len()), (&before[3], &before[..3], before.len()));
+        b.put_tray(&before, &before[0].clone(), 99);
+        assert_eq!(b.tray_order.last(), before.first());
+        b.tray_order = before;
         assert_eq!(b.tray_order, keys("dbcax"));
     }
     #[test]
