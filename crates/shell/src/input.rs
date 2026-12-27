@@ -617,13 +617,14 @@ impl App {
     /// Give an island the length that comes closest to that width.
     fn stretch(&mut self, n: usize, i: Island, want: f32) {
         if i == Island::Apps {
-            use crate::views::bar::SLOT;
+            use smooth_core::config::Bar;
             let all = self.st.tasks_on(self.screens[n].m.id).len();
             // Start has a place too, and so has the arrow when not all are there.
-            let places = ((want - 10.0) / SLOT - 1.0).round().max(2.0) as usize;
-            let most = if places >= all { 0 } else { places - 1 };
-            if most != self.st.cfg.bar.most_apps {
-                self.set(|c| c.bar.most_apps = most);
+            let places = ((want - 10.0) / Bar::SLOT - 1.0).round().max(2.0) as usize;
+            // Longer than all of them need: then they stand further apart.
+            let (most, slot) = if places >= all { (0, ((want - 10.0) / (all + 1) as f32).round().clamp(Bar::SLOT, Bar::SLOT_MAX)) } else { (places - 1, Bar::SLOT) };
+            if (most, slot) != (self.st.cfg.bar.most_apps, self.st.cfg.bar.app_slot) {
+                self.set(|c| (c.bar.most_apps, c.bar.app_slot) = (most, slot));
             }
             return;
         }

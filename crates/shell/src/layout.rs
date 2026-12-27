@@ -23,10 +23,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
+    let mut slot = st.cfg.bar.app_slot;
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
-        ctx.apps = fit_apps(n, bar::SLOT, least, room);
+        // Space between the apps is only for when there is some to spare. Start has a place too.
+        slot = slot.min(((room - 10.0) / (n.min(if st.cfg.bar.most_apps > 0 { st.cfg.bar.most_apps + 1 } else { n }) + 1) as f32).floor()).max(bar::SLOT);
+        ctx.slot = slot;
+        ctx.apps = fit_apps(n, slot, 10.0 + slot, room);
         let most = st.cfg.bar.most_apps;
         if most > 0 && n > most {
             // It is meant to be so few, so nothing has to go for the others.
@@ -124,7 +128,7 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, slot: bar::SLOT, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -261,6 +265,21 @@ mod tests {
         let note = smooth_platform::notify::Note { id: 1, app: "Chat".into(), aumid: String::new(), title: "A long title ".repeat(9), body: "And more to say".into(), at: 0, face: None, link: None };
         st.toast = Some(crate::state::Toast { note, until: std::time::Instant::now() + std::time::Duration::from_secs(60), to: crate::state::To::Sender });
         assert_eq!(islands(&st, &sh, &mut ctx, None), quiet);
+    }
+    #[test]
+    fn apps_stand_apart_only_where_there_is_room() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.tasks = (0..5).map(|i| smooth_core::tasks::Task { id: format!("a{i}"), windows: vec![], pinned: true }).collect();
+        let wide = |ctx: &mut Ctx, st: &State| islands(st, &sh, ctx, None).into_iter().find(|i| i.0 == Island::Apps).unwrap().1.w;
+        let before = wide(&mut ctx, &st);
+        st.cfg.bar.app_slot = 70.0;
+        assert_eq!((wide(&mut ctx, &st), ctx.apps), (before + 6.0 * 28.0, 5));
+        for w in [1500.0, 1366.0, 1100.0] {
+            let mut small = screen(w, 900.0).0;
+            let v = islands(&st, &sh, &mut small, None);
+            assert!(small.apps == 5 && v[0].1.x >= MARGIN && v[v.len() - 1].1.right() <= w, "{w}");
+        }
     }
     #[test]
     fn no_more_apps_than_wanted() {

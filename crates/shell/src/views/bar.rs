@@ -16,7 +16,8 @@ pub const H: f32 = 40.0;
 pub const PILL_H: f32 = H;
 /// Where two lines of text go.
 const LINES: (f32, f32) = (3.0, 20.0);
-pub const SLOT: f32 = 42.0;
+/// The least room for an app.
+pub const SLOT: f32 = smooth_core::config::Bar::SLOT;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -75,7 +76,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop | Island::System => Some(s.label.clone()),
-            _ if st.cfg.bar.length(i) == Length::Icon => Some(format!("{}: {}", s.label, s.detail)),
+            _ if st.cfg.bar.length(i) == Length::Icon => Some(if s.detail.is_empty() { s.label.clone() } else { format!("{}: {}", s.label, s.detail) }),
             _ => None,
         };
     }
@@ -93,8 +94,10 @@ fn handles(ui: &mut Ui, i: Island) {
     ui.p.stroke(a.inset(1.0, 1.0), a.h / 2.0 - 1.0, 1.4, c.accent.alpha(0.55));
     ui.spot(a, name, a.h / 2.0, Act::None);
     if i == Island::Apps || i.lengths().len() > 1 {
-        ui.p.fill(rect(a.right() - 9.0, a.cy() - 8.0, 4.0, 16.0), 2.0, c.accent);
-        let s = ui.spot(rect(a.right() - 16.0, 0.0, 16.0, a.h), "Resize", 8.0, Act::Resize(i));
+        // On the rim itself, around its lower right corner.
+        let q = a.h / 2.0;
+        ui.p.arc(a.right() - q, a.cy(), q - 3.0, 4.6, 0.28, 0.47, c.accent);
+        let s = ui.spot(rect(a.right() - 20.0, 0.0, 20.0, a.h), "Resize", 8.0, Act::Resize(i));
         s.detail = name.into();
         s.glow = None;
     }
@@ -301,6 +304,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let (short, long) = (length == Length::Short, length == Length::Long);
     match i {
         Island::Pill => {
+            if length == Length::Icon {
+                return f.add(H, |ui, r| pill_icon(ui, r));
+            }
             // Always the same, or everything next to it would move with every song.
             let w = match length {
                 Length::Long => 430.0,
@@ -572,7 +578,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
     f.gap(5.0);
-    f.add(SLOT, |ui, r| {
+    f.add(ctx.slot, |ui, r| {
         let a = r.center(36.0, 32.0);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
         let act = match st.cfg.general.start_opens {
@@ -586,7 +592,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
+        f.add(ctx.slot, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
@@ -623,7 +629,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         });
     }
     if n < tasks.len() {
-        f.add(SLOT, |ui, r| {
+        f.add(ctx.slot, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::RIGHT, r, 14.0, if alert { c.warn } else { c.text });
             let s = ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
@@ -665,8 +671,47 @@ pub fn music_color(st: &State) -> Color {
 /// Where the picture of a screenshot sits in the pill.
 pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
+    if st.cfg.bar.length(Island::Pill) == Length::Icon {
+        return Some(rect(5.0, 5.0, H - 10.0, H - 10.0));
+    }
     let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
+}
+
+/// The pill as an icon alone. What it has to say is in the bubble when it is pointed at.
+fn pill_icon(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let r = r.center(30.0, 30.0);
+    match st.pill() {
+        Pill::Idle => ui.p.circle(r.cx(), r.cy(), 4.0, c.accent),
+        Pill::Agents => match st.t3() {
+            Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(26.0, 26.0)),
+            None => ui.p.icon(g::CODE, r, 16.0, c.dim),
+        },
+        Pill::Media => match (&st.cover, &st.track) {
+            (Some(k), _) => ui.p.image(&k.1, r, 15.0, 1.0),
+            (_, Some(t)) => ui.picture(&IconRef::App(t.app.clone()), r.center(24.0, 24.0)),
+            _ => {}
+        },
+        Pill::Timer => {
+            if let Some(t) = &st.timer {
+                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, t.left().as_secs_f32() / t.total.max(1) as f32, c.accent, c.track);
+                ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
+            }
+        }
+        Pill::Toast => match &st.toast {
+            Some(t) if !t.note.aumid.is_empty() || t.note.face.is_some() => ui.sender(&t.note, r.center(26.0, 26.0)),
+            _ => ui.p.icon(g::BELL, r, 16.0, c.accent),
+        },
+        Pill::Shot => ui.p.icon(g::PICTURE, r, 16.0, c.accent),
+        Pill::Code => ui.p.icon(g::KEY, r, 16.0, c.accent),
+        Pill::Volume => {
+            let v = if st.sound.muted { 0.0 } else { st.sound.volume };
+            ui.p.ring(r.cx(), r.cy(), 13.0, 2.6, v, c.accent, c.track);
+            ui.p.icon(volume_glyph(st), r, 12.0, c.text);
+        }
+        Pill::Next(..) => ui.p.icon(g::CALENDAR, r, 16.0, c.accent),
+    }
 }
 
 /// `room`: how wide it is, whatever it shows.

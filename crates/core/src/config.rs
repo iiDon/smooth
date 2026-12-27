@@ -144,7 +144,8 @@ impl Island {
         match self {
             Island::Memory | Island::Disk | Island::Network => &[Icon, Short, Full],
             Island::Cpu | Island::Github | Island::ScreenTime => &[Icon, Short, Full, Long],
-            Island::Pill | Island::Wallpaper => &[Short, Full, Long],
+            Island::Pill => &[Icon, Short, Full, Long],
+            Island::Wallpaper => &[Short, Full, Long],
             Island::Status => &[Short, Full],
             _ => &[Full],
         }
@@ -244,6 +245,8 @@ pub struct Bar {
     pub tray_arrow: bool,
     /// No more app buttons than this; the others are behind the arrow at their end. 0: as many as there is room for.
     pub most_apps: usize,
+    /// How far apart the app buttons stand.
+    pub app_slot: f32,
 }
 
 impl Bar {
@@ -289,6 +292,8 @@ impl Bar {
 }
 
 impl Bar {
+    pub const SLOT: f32 = 42.0;
+    pub const SLOT_MAX: f32 = 110.0;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
@@ -428,6 +433,7 @@ impl Default for Bar {
             tray_pins: vec![],
             tray_arrow: true,
             most_apps: 0,
+            app_slot: Bar::SLOT,
         }
     }
 }
@@ -534,6 +540,7 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.bar.app_slot = if self.bar.app_slot.is_finite() { self.bar.app_slot.clamp(Bar::SLOT, Bar::SLOT_MAX) } else { Bar::SLOT };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }

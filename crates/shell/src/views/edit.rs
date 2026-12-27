@@ -43,7 +43,7 @@ pub fn draw(ui: &mut Ui) {
     let mut head = a.cut_top(36.0);
     ui.button(head.cut_right(84.0).center(84.0, 34.0), None, "Done", Kind::Primary, Act::Close);
     ui.text(TITLE, head, 18.0, 600, c.text);
-    ui.text("Drag to move. Pull the blue end to resize. − takes it off the bar.", a.cut_top(26.0), 12.5, 400, c.dim);
+    ui.text("Drag to move. Pull the blue corner to resize. − takes it off the bar.", a.cut_top(26.0), 12.5, 400, c.dim);
     ui.text("Add to the bar", a.cut_top(30.0), 12.5, 600, c.dim);
     let hidden = hidden(st);
     if hidden.is_empty() {
