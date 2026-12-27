@@ -23,10 +23,9 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Weather => (400.0, 376.0),
         What::Windows(id) => {
-            let n = st.windows_on(id, ctx.monitor).len().max(1);
-            let cols = n.min(4) as f32;
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
+            let (w, h) = cells(st, id, ctx.monitor, max - keys).1;
+            (w.min(ctx.w - 24.0), (h + keys).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
@@ -63,7 +62,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
-                preview(ui, w, ui.p.area(), false, None);
+                let a = ui.p.area();
+                let (w0, h0) = st.frames.get(h).map_or((16.0, 10.0), |f| (f.w.max(1.0), f.h.max(1.0)));
+                let k = ((a.w - 12.0) / w0).min((a.h - 12.0) / h0);
+                picture_of(ui, w, a.center((w0 * k).round(), (h0 * k).round()), None);
             }
             return;
         }
@@ -468,44 +470,93 @@ fn app_windows(ui: &mut Ui, id: &str) {
         let toggle = if p.playing { Button::Pause } else { Button::Play };
         super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
     }
-    let rows = list.len().div_ceil(4).max(1);
-    let step = ((area.h - 20.0) / rows as f32).min(176.0);
-    for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
-        let on = w.hwnd == st.active;
+    let (places, _) = cells(st, id, ui.ctx.monitor, area.h);
+    for (w, (cell, shot)) in list.iter().zip(places) {
+        let on = w.hwnd == st.active && list.len() > 1;
+        ui.spot(cell.inset(-5.0, -4.0), &w.title, 13.0, Act::Window(w.hwnd)).role = Role::Radio(w.hwnd == st.active);
+        let mut line = rect(cell.x + 2.0, cell.y, cell.w - 2.0, LINE_UP - 6.0);
+        ui.icon_button(line.cut_right(24.0).center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));
+        ui.picture(&IconRef::App(id.to_string()), line.cut_left(17.0).center(17.0, 17.0));
+        line.cut_left(8.0);
+        line.cut_right(4.0);
+        ui.text(&w.title, line, 12.5, if on { 600 } else { 500 }, c.text);
         if on {
-            ui.p.fill(r, 15.0, c.accent.alpha(0.18));
+            ui.p.stroke(shot.inset(-3.0, -3.0), ROUND + 3.0, 2.0, c.accent);
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
-        preview(ui, w, r, true, player);
+        picture_of(ui, w, shot, player);
     }
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
-fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
-    let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
-    let x = h.cut_right(26.0);
-    if closes {
-        ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));
-    }
-    ui.text(&w.title, h, 12.0, 400, ui.c.text);
-    let shot = rect(r.x + 8.0, r.y + 34.0, r.w - 16.0, r.h - 42.0);
-    if shot.h <= 0.0 {
-        return;
-    }
-    ui.p.fill(shot, 9.0, ui.c.card);
-    if !w.minimized {
-        ui.out.thumbs.push((w.hwnd, shot));
-    } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
-        if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
-            if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
-                let side = (shot.h - 16.0).min(104.0);
-                let tint = music_color(ui.st);
-                ui.p.fill_gradient(shot, 9.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.08))], true);
-                ui.p.image(&cover.1, shot.center(side, side), 10.0, 1.0);
-                return;
+/// The biggest a picture of a window gets, the line above it, the space between two, and the edge of the panel.
+const SHOT: (f32, f32) = (288.0, 168.0);
+const LINE_UP: f32 = 32.0;
+const APART: f32 = 14.0;
+const EDGE: f32 = 10.0;
+/// Of the picture. The panel is rounder by its edge, so that both curves run side by side.
+const ROUND: f32 = 9.0;
+pub const WINDOWS_ROUND: f32 = ROUND + EDGE;
+
+/// Where each window goes, line included, and the size of it all. A picture has exactly the proportions of its window, so
+/// nothing is left over around it. `max`: how high it may get.
+fn cells(st: &State, id: &str, monitor: isize, max: f32) -> (Vec<(Rect, Rect)>, (f32, f32)) {
+    let list = st.windows_on(id, monitor);
+    let lay = |most: f32| {
+        let mut out = vec![];
+        let (mut y, mut wide) = (EDGE, 0.0f32);
+        for row in list.chunks(4) {
+            let sizes: Vec<_> = row
+                .iter()
+                .map(|w| {
+                    let (a, b) = st.frames.get(&w.hwnd).map_or((16.0, 10.0), |f| (f.w.max(1.0), f.h.max(1.0)));
+                    let k = (SHOT.0 / a).min(most / b);
+                    ((a * k).round(), (b * k).round())
+                })
+                .collect();
+            let high = sizes.iter().map(|s| s.1).fold(0.0, f32::max);
+            let mut x = EDGE;
+            for (w, h) in sizes {
+                // Room for the name of a narrow one.
+                let cell = rect(x, y, w.max(150.0), LINE_UP + high);
+                out.push((cell, rect((cell.cx() - w / 2.0).round(), (y + LINE_UP + (high - h) / 2.0).round(), w, h)));
+                x += cell.w + APART;
             }
+            wide = wide.max(x - APART + EDGE);
+            y += LINE_UP + high + APART;
         }
-        ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
+        (out, (wide.max(150.0), y - APART + EDGE))
+    };
+    let all = lay(SHOT.1);
+    let rows = list.len().div_ceil(4).max(1) as f32;
+    let over = all.1 .1 - max;
+    if over > 0.0 {
+        lay((SHOT.1 - over / rows).max(20.0))
+    } else {
+        all
+    }
+}
+
+/// What stands for a window that cannot be seen.
+fn stand_in(ui: &mut Ui, w: &Win, shot: Rect, player: Option<&Player>) {
+    ui.p.fill(shot, ROUND, ui.c.card);
+    let Some(id) = ui.st.owner.get(&w.hwnd) else { return };
+    if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
+        if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
+            let side = (shot.h - 16.0).min(104.0);
+            let tint = music_color(ui.st);
+            ui.p.fill_gradient(shot, ROUND, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.08))], true);
+            ui.p.image(&cover.1, shot.center(side, side), 10.0, 1.0);
+            return;
+        }
+    }
+    ui.picture(&IconRef::App(id.clone()), shot.center(44.0, 44.0));
+}
+fn picture_of(ui: &mut Ui, w: &Win, shot: Rect, player: Option<&Player>) {
+    if w.minimized {
+        stand_in(ui, w, shot, player);
+    } else {
+        // A hair around it, or a dark window would run into the glass.
+        ui.p.stroke(shot.inset(-1.0, -1.0), ROUND + 1.0, 1.0, ui.c.line);
+        ui.out.thumbs.push((w.hwnd, shot));
     }
 }
 
@@ -601,5 +652,26 @@ mod tests {
         st.cfg.home.media = true;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
+    }
+
+    #[test]
+    fn pictures_have_the_proportions_of_their_windows() {
+        let mut st = example();
+        st.players.clear();
+        for (n, (w, h)) in [(2560.0, 1366.0), (900.0, 1300.0), (300.0, 200.0), (1920.0, 1080.0), (800.0, 600.0), (3440.0, 1400.0)].into_iter().enumerate() {
+            let hwnd = n as isize + 10;
+            st.owner.insert(hwnd, "Many".into());
+            st.wins.push(Win { hwnd, ..st.wins[0].clone() });
+            st.frames.insert(hwnd, rect(0.0, 0.0, w, h));
+        }
+        for max in [900.0, 330.0] {
+            let (v, (w, h)) = cells(&st, "Many", 1, max);
+            assert!(v.len() == 6 && h <= max + 2.0, "{h} of {max}");
+            for (n, (cell, shot)) in v.iter().enumerate() {
+                let f = st.frames[&(n as isize + 10)];
+                assert!((shot.w / shot.h - f.w / f.h).abs() < 0.06, "{n}: {shot:?}");
+                assert!(shot.x >= cell.x - 0.5 && shot.right() <= cell.right() + 0.5 && cell.right() <= w - EDGE + 0.5 && shot.bottom() <= h - EDGE + 0.5);
+            }
+        }
     }
 }

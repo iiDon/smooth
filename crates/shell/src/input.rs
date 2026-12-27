@@ -188,13 +188,14 @@ impl App {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
                         let home = self.screens[n].nest(&self.st).unwrap_or_default();
+                        let (wide, high) = crate::views::widgets::PREVIEW;
                         self.feel(n, Slot::Pop, place, None);
                         self.close(false);
                         self.point(n, None);
                         // An earlier press does not count.
                         util::pressed(VK_ESCAPE);
                         self.grab = Grab::Window;
-                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None });
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: ((px - r.x) / r.w * wide, (py - r.y) / r.h * high), home, to: None });
                         self.haul();
                     }
                     _ => {}
@@ -415,6 +416,7 @@ impl App {
         if let (Act::App(id), Slot::Pop, Some(What::Widget(Island::Apps))) = (&s.act, slot, self.panel()) {
             // The list has to stay, so here the windows come in a bubble.
             if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
+                self.measure();
                 self.shown.tip = Some(Panel { what: What::Windows(id.clone()), monitor: mon, from: r });
                 self.dirty |= topic::VIEW;
                 return;

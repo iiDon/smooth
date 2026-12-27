@@ -1229,7 +1229,9 @@ impl App {
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        // Nor does anybody look at it during a game, and the blur would cost the graphics card something on the other
+        // screens whenever a picture behind it moves.
+        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid || self.game
     }
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
@@ -1498,7 +1500,7 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
-        if self.panel() == Some(&What::Mission) {
+        if matches!(self.panel(), Some(What::Mission | What::Windows(_))) {
             self.measure();
         }
         self.activated();
@@ -1549,6 +1551,7 @@ impl App {
             for s in &self.screens {
                 s.vanish(game);
             }
+            self.restyle();
             self.dirty |= topic::CLOCK;
         }
         if let Some(m) = self.revealed {
@@ -1759,6 +1762,9 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        if matches!(what, What::Windows(_)) {
+            self.measure();
+        }
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -1766,6 +1772,9 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        if matches!(w, What::Windows(_)) {
+            self.measure();
+        }
         self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound) | What::System(Sys::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));

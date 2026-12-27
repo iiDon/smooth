@@ -206,7 +206,8 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Mission => 0.0,
-        What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
+        What::Windows(_) => widgets::WINDOWS_ROUND,
+        What::Widget(_) | What::Weather => 24.0,
         _ => 28.0,
     }
 }

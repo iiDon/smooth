@@ -194,7 +194,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.app_places.insert("A".into(), 7);
             return Some(vec![]);
         }
-        "windows" => What::Windows("Notes".into()),
+        "windows" => {
+            for (n, w) in st.wins.iter().enumerate() {
+                st.frames.insert(w.hwnd, [rect(0.0, 0.0, 2560.0, 1366.0), rect(0.0, 0.0, 900.0, 1100.0)][n % 2]);
+            }
+            What::Windows("Notes".into())
+        }
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
