@@ -1169,7 +1169,13 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred) => {
+            Msg::Wallpaper(small, accent, blurred, desks) => {
+                for (id, p) in desks {
+                    let b = Bitmap::new(p.w, p.h, p.bgra);
+                    if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == id) {
+                        let _ = s.desk(&b);
+                    }
+                }
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1238,9 +1244,11 @@ impl App {
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let all = || self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect::<Vec<_>>();
+        let v = if self.wallpaper_glass() { all() } else { vec![] };
+        let desks = if self.st.cfg.general.switcher == smooth_core::config::Switcher::Mission { all() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        jobs::wallpaper(&self.link, main, v, desks);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1438,6 +1446,8 @@ impl App {
             let (x, y) = s.point(r.x as i32 - s.m.x, r.y as i32 - s.m.y);
             frames.insert(w.hwnd, rect(x, y, (r.w / s.scale).max(160.0), (r.h / s.scale).max(100.0)));
         }
+        let list: Vec<_> = self.st.wins.iter().filter_map(|w| Some((w.hwnd, *frames.get(&w.hwnd)?))).collect();
+        smooth_core::layout::keep_order(&mut self.st.spread, &list);
         if frames != self.st.frames {
             self.st.frames = frames;
             self.dirty |= topic::APPS;

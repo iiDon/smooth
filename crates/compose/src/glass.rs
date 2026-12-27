@@ -260,6 +260,37 @@ impl Glass {
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
     }
 
+    /// Not glass but the desktop itself: its picture, darkened, without rim and shadow.
+    pub fn bare(&self, picture: Option<&CompositionBrush>, shade: Color) -> Result<()> {
+        let c = &self.gfx.compositor;
+        if let Some(b) = picture {
+            self.backdrop.StopAnimation(h!("Offset"))?;
+            self.backdrop.StopAnimation(h!("Size"))?;
+            self.backdrop.SetOffset(Vector3::default())?;
+            self.backdrop.SetSize(self.rim.Size()?)?;
+            self.backdrop.SetBrush(b)?;
+        }
+        self.tint.SetBrush(&c.CreateColorBrushWithColor(ui_color(shade))?)?;
+        self.shadow.SetIsVisible(false)?;
+        self.rim.SetIsVisible(false)
+    }
+    /// Come in without a change of size.
+    pub fn dawn(&self, time: Duration) -> Result<()> {
+        self.show()?;
+        if time.is_zero() {
+            return Ok(());
+        }
+        fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)
+    }
+    /// Stay for a while, then go without a change of size.
+    pub fn dissolve(&self, after: Duration, time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + after + time));
+        fade(&self.root, None, 0.0, time, after)
+    }
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
         let s = Vector2 { X: w, Y: h };
         self.rim.SetSize(s)?;

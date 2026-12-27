@@ -470,6 +470,12 @@ pub struct State {
     pub frames: HashMap<isize, smooth_core::Rect>,
     /// The window being dragged there, and the screen it would go to.
     pub hauled: Option<(isize, Option<isize>)>,
+    /// The one whose place it would take on its own screen.
+    pub over: Option<isize>,
+    /// The order they are spread out in.
+    pub spread: Vec<isize>,
+    /// The window that was chosen last; it lies above the others on the way back.
+    pub picked: Option<isize>,
     /// The program in the background that is being moved.
     pub tray_held: Option<String>,
     pub claude_ready: bool,
@@ -556,6 +562,9 @@ impl State {
             monitors: vec![],
             frames: Default::default(),
             hauled: None,
+            over: None,
+            spread: vec![],
+            picked: None,
             tray_held: None,
             claude_ready: false,
             autostart: false,

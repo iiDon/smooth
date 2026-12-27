@@ -184,6 +184,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 w.monitor = 1;
                 let (x, y, a, b) = places[n % places.len()];
                 st.frames.insert(w.hwnd, rect(x, y, a, b));
+                st.spread.push(w.hwnd);
             }
             st.selected = 1;
             What::Mission

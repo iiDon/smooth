@@ -8,7 +8,9 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
+use smooth_compose::thumbs::Enter;
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_core::color::Color;
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -165,8 +167,10 @@ pub struct Overlay {
     lens_more: Lens,
     over_more: bool,
     thumbs: Thumbs,
-    thumbs_at: Option<Instant>,
-    thumbs_for: Vec<(isize, Rect)>,
+    /// A panel that has just come in, from which point, and when: its pictures come with it.
+    opened: Option<((f32, f32), Instant)>,
+    /// The desktop as a picture, behind the spread out windows.
+    desk: Option<Layer>,
     strip: Option<Strip>,
     strip_at: Option<Instant>,
     strip_tries: u8,
@@ -237,8 +241,8 @@ impl Overlay {
             lens_more: Lens::new(gfx)?,
             over_more: false,
             thumbs: Thumbs::new(show),
-            thumbs_at: None,
-            thumbs_for: vec![],
+            opened: None,
+            desk: None,
             strip: None,
             strip_at: None,
             strip_tries: 0,
@@ -304,6 +308,14 @@ impl Overlay {
         Ok(())
     }
 
+    /// A new picture of the desktop.
+    pub fn desk(&mut self, b: &Bitmap) -> Result<()> {
+        let l = self.gfx.layer()?;
+        l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+        l.stretch()?;
+        self.desk = Some(l);
+        Ok(())
+    }
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
         if !on {
@@ -473,13 +485,30 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
-                    let time = if matches!(p.what, What::Switcher | What::Mission) { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    let at = (at.0 * self.scale, at.1 * self.scale);
+                    self.opened = Some((at, Instant::now()));
+                    if p.what == What::Mission {
+                        // The windows lie on it in their real places from the first moment, so it may come at once.
+                        s.glass.bare(self.desk.as_ref().map(|l| l.brush().cast()).transpose()?.as_ref(), Color::BLACK.alpha(0.34))?;
+                        s.glass.dawn(motion.popover())?;
+                        s.words(true, motion.content_in(), motion.popover())?;
+                    } else {
+                        s.glass.pop_in(at, if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() })?;
+                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    if s.what == What::Mission {
+                        let k = self.scale;
+                        let home = |h: isize| st.frames.get(&h).filter(|_| st.wins.iter().any(|w| w.hwnd == h && !w.minimized || st.picked == Some(h))).map(|f| px(*f, k));
+                        let time = self.thumbs.leave(&home, st.picked, motion.gather(), motion.popover());
+                        s.words(false, motion.content_out(), Duration::ZERO)?;
+                        // By then the windows are where the real ones are.
+                        s.glass.dissolve(time.mul_f32(0.55), motion.popover())?;
+                    } else {
+                        s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    }
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -487,7 +516,7 @@ impl Overlay {
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
         if self.cargo.is_none() {
-            self.pictures(motion);
+            self.pictures(st, motion);
         }
         self.mask(st);
         Ok(())
@@ -525,14 +554,10 @@ impl Overlay {
                 let s = self.cargo.take().unwrap();
                 s.glass.pop_out(motion.popover())?;
                 self.leaving.push((s, None));
-                self.thumbs.clear();
-                self.thumbs_for.clear();
             }
             (None, None) => {}
         }
         if self.cargo.is_some() {
-            self.thumbs_at = None;
-            self.thumbs_for.clear();
             let list = self.wanted_pictures();
             self.thumbs.show(&list, 9.0 * self.scale);
         }
@@ -575,16 +600,11 @@ impl Overlay {
     /// Drop the thumbnail composition device after a display or graphics reset and refresh any open preview.
     pub fn recover_thumbs(&mut self) {
         self.thumbs.recover();
-        self.thumbs_for.clear();
         let list = self.wanted_pictures();
-        if list.is_empty() {
-            self.thumbs_at = None;
-        } else {
-            self.thumbs_for = list;
-            self.thumbs_at = Some(Instant::now());
+        if !list.is_empty() {
+            self.thumbs.show(&list, 9.0 * self.scale);
         }
     }
-    /// Rebuild thumbnails only when their composition device has been lost.
     pub fn check_thumbs(&mut self) {
         if !self.thumbs.healthy() {
             self.recover_thumbs();
@@ -592,31 +612,35 @@ impl Overlay {
     }
     /// Live pictures of windows belong to the compositor, not to our glass, so they are placed by hand. They
     /// cannot travel with it: they go when it sets out, and come when it is there.
-    fn pictures(&mut self, motion: Motion) {
+    /// Bring the live pictures in line with the panels. They come in together with their panel, move when their places do,
+    /// and fade when they are no longer wanted.
+    fn pictures(&mut self, st: &State, motion: Motion) {
         let list = self.wanted_pictures();
-        let now = Instant::now();
-        let there = self.pop.as_ref().map_or(Duration::ZERO, |s| s.glass.left(now));
-        let delay = if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover().max(there) };
-        match plan_thumbs(&list, self.thumbs.shows(&list), self.thumbs_at, &self.thumbs_for, now, delay) {
-            ThumbPlan::Clear => {
-                self.thumbs.clear();
-                self.thumbs_at = None;
-                self.thumbs_for.clear();
+        if list.is_empty() {
+            if !self.thumbs.shows(&list) {
+                self.thumbs.leave(&|_| None, None, None, motion.popover().mul_f32(0.7));
             }
-            ThumbPlan::Shown => {
-                self.thumbs_at = None;
-                self.thumbs_for.clear();
-            }
-            ThumbPlan::Keep => {}
-            ThumbPlan::Wait(at) => {
-                if !self.thumbs.any(&list) {
-                    // The windows of another app, whose panel this was a moment ago.
-                    self.thumbs.clear();
-                }
-                self.thumbs_for = list;
-                self.thumbs_at = Some(at);
-            }
+            return;
         }
+        if self.thumbs.shows(&list) {
+            return;
+        }
+        let k = self.scale;
+        let mission = self.sheet.as_ref().is_some_and(|s| s.what == What::Mission);
+        let fresh = self.opened.filter(|o| o.1.elapsed() < Duration::from_millis(80)).map(|o| o.0);
+        let enter = |h: isize, at: Rect| {
+            let shrunk = |k: f32| at.center(at.w * k, at.h * k);
+            let hidden = st.wins.iter().any(|w| w.hwnd == h && w.minimized);
+            match (fresh, st.frames.get(&h)) {
+                (Some(_), Some(f)) if mission && !hidden => Enter { from: Some(px(*f, k)), fade: Duration::ZERO },
+                _ if mission => Enter { from: Some(shrunk(0.88)), fade: motion.popover().mul_f32(1.5) },
+                // As much smaller, and around the same point, as the glass it lies on.
+                (Some((x, y)), _) => Enter { from: Some(rect(x + (at.x - x) * 0.93, y + (at.y - y) * 0.93, at.w * 0.93, at.h * 0.93)), fade: motion.popover() },
+                _ => Enter { from: Some(shrunk(0.95)), fade: motion.content_in() },
+            }
+        };
+        let on = if mission { motion.spread() } else { motion.follow() };
+        self.thumbs.play(&list, 9.0 * k, on, &enter);
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
         let k = self.scale;
@@ -948,13 +972,7 @@ impl Overlay {
             }
             keep
         });
-        if self.thumbs_at.is_some_and(|t| now >= t) {
-            self.thumbs_at = None;
-            self.thumbs_for.clear();
-            let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
-        }
-        soon(self.thumbs_at);
+        soon(self.thumbs.tick(now));
         let panels = &self.panels;
         self.fading_drags.retain(|(v, t)| {
             if now >= *t {
@@ -991,29 +1009,6 @@ impl Drop for Overlay {
     }
 }
 
-#[derive(Debug, PartialEq)]
-enum ThumbPlan {
-    Clear,
-    Shown,
-    Keep,
-    Wait(Instant),
-}
-
-/// Decide whether live window previews need a new reveal timer. Repeated refreshes while a popover
-/// is still opening must keep the first deadline instead of pushing it forward indefinitely.
-fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>, pending_for: &[(isize, Rect)], now: Instant, delay: Duration) -> ThumbPlan {
-    if list.is_empty() {
-        return ThumbPlan::Clear;
-    }
-    if shown {
-        return ThumbPlan::Shown;
-    }
-    if pending_at.is_some() && pending_for == list {
-        return ThumbPlan::Keep;
-    }
-    ThumbPlan::Wait(now + delay)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1026,24 +1021,6 @@ mod tests {
         // It is back, so the next loss is a new one.
         assert!(!ask_again(&mut tries, false));
         assert!(ask_again(&mut tries, true));
-    }
-    #[test]
-    fn refreshes_do_not_starve_pending_window_previews() {
-        let t0 = Instant::now();
-        let delay = Duration::from_millis(180);
-        let a = [(1, rect(10.0, 20.0, 160.0, 90.0))];
-        let b = [(2, rect(10.0, 20.0, 160.0, 90.0))];
-
-        assert_eq!(plan_thumbs(&a, false, None, &[], t0, delay), ThumbPlan::Wait(t0 + delay));
-        // Another refresh arrives before the reveal deadline: keep the original deadline.
-        assert_eq!(plan_thumbs(&a, false, Some(t0 + delay), &a, t0 + Duration::from_millis(80), delay), ThumbPlan::Keep);
-        // Once shown on a healthy device, no extra timer is armed.
-        assert_eq!(plan_thumbs(&a, true, None, &[], t0 + delay, delay), ThumbPlan::Shown);
-        // Switching to another app reschedules for the new target.
-        assert_eq!(plan_thumbs(&b, false, Some(t0 + delay), &a, t0 + Duration::from_millis(100), delay), ThumbPlan::Wait(t0 + Duration::from_millis(100) + delay));
-        // If the preview device is lost (`shown == false`), a refresh schedules recovery immediately.
-        assert_eq!(plan_thumbs(&a, false, None, &[], t0 + Duration::from_secs(5), delay), ThumbPlan::Wait(t0 + Duration::from_secs(5) + delay));
-        assert_eq!(plan_thumbs(&[], false, Some(t0 + delay), &a, t0, delay), ThumbPlan::Clear);
     }
     #[test]
     fn floating_panels_leave_their_islands_in_place() {

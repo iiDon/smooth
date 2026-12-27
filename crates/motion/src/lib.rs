@@ -183,6 +183,13 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    /// All windows on their way to a place side by side, and back to where they were.
+    pub fn spread(&self) -> Option<Spring> {
+        self.spring(15.5, 0.88)
+    }
+    pub fn gather(&self) -> Option<Spring> {
+        self.spring(21.0, 1.0)
+    }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }

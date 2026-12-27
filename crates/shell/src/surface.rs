@@ -899,6 +899,10 @@ impl Surface {
         std::mem::replace(&mut self.page, next).remove(&self.glass);
         Ok(())
     }
+    /// Let what is written on it come a little later than the surface itself, or go before it.
+    pub fn words(&self, on: bool, time: Duration, after: Duration) -> Result<()> {
+        [&self.page.root, &self.page.above].into_iter().try_for_each(|v| if on { fade(v, Some(0.0), 1.0, time, after) } else { fade(v, None, 0.0, time, after) })
+    }
     /// A point of the overlay as a point of the page, if it is on this glass.
     pub fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         self.rect.contains(x, y).then_some((x - self.rect.x, y - self.rect.y))

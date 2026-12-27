@@ -2,6 +2,7 @@
 use crate::layout::STRIP;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::Color;
 use smooth_core::i18n::tr;
 use smooth_core::layout::spread;
 use smooth_core::rect;
@@ -24,7 +25,8 @@ pub fn draw(ui: &mut Ui) {
         ui.p.fill(r, 22.0, c.accent.alpha(0.1));
         ui.p.stroke(r, 22.0, 3.0, c.accent);
     }
-    let here: Vec<_> = st.wins.iter().filter(|w| w.monitor == monitor).filter_map(|w| Some((w, *st.frames.get(&w.hwnd)?))).collect();
+    let win = |h: &isize| st.wins.iter().find(|w| w.hwnd == *h && w.monitor == monitor);
+    let here: Vec<_> = st.spread.iter().filter_map(|h| Some((win(h)?, *st.frames.get(h)?))).collect();
     if here.is_empty() {
         return ui.empty(a, g::WINDOW, tr("No windows"), "");
     }
@@ -40,11 +42,15 @@ pub fn draw(ui: &mut Ui) {
         let s = ui.spot(rect(r.x, r.y, r.w, r.h + NAME), &w.title, 12.0, Act::Window(w.hwnd));
         s.role = Role::Radio(on);
         s.glow = None;
-        ui.p.fill(r, 10.0, c.card);
+        if st.over == Some(w.hwnd) {
+            ui.p.stroke(r.inset(-7.0, -7.0), 16.0, 3.0, c.accent);
+        }
         if held {
+            ui.p.stroke(r, 10.0, 1.5, c.line);
             continue;
         }
         if w.minimized {
+            ui.p.fill(r, 10.0, c.card);
             let d = r.h.min(r.w).min(150.0) * 0.5;
             ui.picture(&IconRef::App(id.clone()), r.center(d, d));
         }
@@ -54,6 +60,9 @@ pub fn draw(ui: &mut Ui) {
         let mut line = rect(r.cx() - (wide + 24.0) / 2.0, r.bottom() + 9.0, wide + 24.0, 20.0);
         ui.picture(&IconRef::App(id), line.cut_left(18.0).center(18.0, 18.0));
         line.cut_left(6.0);
-        ui.text(&w.title, line, size, weight, if on { c.text } else { c.dim });
+        // On the darkened desktop, in the light theme too.
+        ui.text(&w.title, line, size, weight, if on { Color::WHITE } else { Color::WHITE.alpha(0.78) });
     }
+    // The one in front lies on top while they fly.
+    ui.out.thumbs.sort_by_key(|t| std::cmp::Reverse(st.wins.iter().position(|w| w.hwnd == t.0)));
 }

@@ -91,13 +91,22 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
     rect(within(at.0 - w / 2.0, work.x, work.right() - w), within(at.1 - h / 2.0, work.y, work.bottom() - h), w, h)
 }
 
-/// All windows of a screen side by side, each in its proportions and about where it was: those further up in the rows
-/// further up, those further left more to the left. As big as possible, but no bigger than `most` times their size.
-/// `below` is the room for a name under each.
+/// The order of the spread out windows from one time to the next. Whoever has a place keeps it, whatever is in front; one
+/// that is closed leaves; new ones come at the end, those that appear together from the top left to the bottom right.
+pub fn keep_order(order: &mut Vec<isize>, windows: &[(isize, Rect)]) {
+    order.retain(|h| windows.iter().any(|w| w.0 == *h));
+    let mut new: Vec<_> = windows.iter().filter(|w| !order.contains(&w.0)).collect();
+    // By rough rows, or a window a few pixels higher would count as above all others.
+    let row = |r: &Rect| (r.cy() / 240.0).floor();
+    new.sort_by(|a, b| row(&a.1).total_cmp(&row(&b.1)).then(a.1.cx().total_cmp(&b.1.cx())).then(a.0.cmp(&b.0)));
+    order.extend(new.into_iter().map(|w| w.0));
+}
+
+/// All windows of a screen side by side, in rows and in the order they are given, each in its proportions. As big as
+/// possible, but no bigger than `most` times their size. `below` is the room for a name under each.
 pub fn spread(windows: &[Rect], area: Rect, gap: f32, below: f32, most: f32) -> Vec<Rect> {
     let n = windows.len();
-    let mut down: Vec<usize> = (0..n).collect();
-    down.sort_by(|a, b| windows[*a].cy().total_cmp(&windows[*b].cy()));
+    let down: Vec<usize> = (0..n).collect();
     let mut best: Option<(f32, Vec<Vec<usize>>)> = None;
     for count in 1..=n.min(8) {
         // Rows that differ by one at most; the first ones are the fuller.
@@ -106,9 +115,7 @@ pub fn spread(windows: &[Rect], area: Rect, gap: f32, below: f32, most: f32) -> 
         let mut rows = vec![];
         for i in 0..count {
             let (row, rest) = left.split_at(few + (i < more) as usize);
-            let mut row = row.to_vec();
-            row.sort_by(|a, b| windows[*a].cx().total_cmp(&windows[*b].cx()));
-            rows.push(row);
+            rows.push(row.to_vec());
             left = rest;
         }
         let tall: f32 = rows.iter().map(|r| r.iter().map(|i| windows[*i].h).fold(1.0, f32::max)).sum();
@@ -177,9 +184,19 @@ mod tests {
                 }
             }
         }
-        // Side by side they keep their sides.
-        let v = spread(&[rect(900.0, 0.0, 800.0, 900.0), rect(0.0, 0.0, 800.0, 900.0)], area, 24.0, 30.0, 0.9);
-        assert!(v[1].right() < v[0].x);
+    }
+    #[test]
+    fn spread_out_windows_keep_their_places() {
+        let all = rect(0.0, 0.0, 2000.0, 1100.0);
+        let mut order = vec![];
+        keep_order(&mut order, &[(7, rect(1000.0, 0.0, 900.0, 900.0)), (5, all), (9, rect(0.0, 0.0, 500.0, 900.0)), (4, all)]);
+        assert_eq!(order, [9, 7, 4, 5]);
+        // Another one in front, one that was moved: nothing changes.
+        let was = order.clone();
+        keep_order(&mut order, &[(4, all), (9, rect(1500.0, 800.0, 500.0, 300.0)), (7, all), (5, all)]);
+        assert_eq!(order, was);
+        keep_order(&mut order, &[(3, all), (4, all), (9, all), (7, all)]);
+        assert_eq!(order, [9, 7, 4, 3], "one closed, one new");
     }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {

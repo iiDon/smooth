@@ -250,8 +250,9 @@ impl App {
             let own = self.st.wins.iter().find(|w| w.hwnd == c.win).map(|w| w.monitor);
             c.to = wins::landing(c.win, x, y).filter(|l| Some(l.monitor) != own);
             let now = Some((c.win, c.to.map(|l| l.monitor)));
-            if self.st.hauled != now {
-                self.st.hauled = now;
+            let over = self.spread_at(x, y).filter(|h| *h != c.win && c.to.is_none());
+            if (self.st.hauled, self.st.over) != (now, over) {
+                (self.st.hauled, self.st.over) = (now, over);
                 self.dirty |= topic::APPS;
             }
         } else {
@@ -269,9 +270,27 @@ impl App {
             }
         }
     }
+    /// The spread out window at a point of the desktop.
+    fn spread_at(&self, x: i32, y: i32) -> Option<isize> {
+        self.screens.iter().find_map(|s| {
+            let (x, y) = s.point(x - s.m.x, y - s.m.y);
+            let (slot, place) = s.hit(&self.st, x, y)?;
+            match (slot, s.spot(slot, place?)?.0.act.clone()) {
+                (Slot::Sheet, Act::Window(h)) => Some(h),
+                _ => None,
+            }
+        })
+    }
     fn drop_window(&mut self) {
         self.dirty |= topic::VIEW;
         self.st.hauled = None;
+        if let (Some(over), Some(c)) = (self.st.over.take(), &self.shown.cargo) {
+            // On its own screen it takes the place of another one, which is the only way that places change.
+            let at = |h: isize| self.st.spread.iter().position(|x| *x == h);
+            if let (Some(a), Some(b)) = (at(c.win), at(over)) {
+                move_item(&mut self.st.spread, a, b);
+            }
+        }
         let Some((win, to)) = self.shown.cargo.take().and_then(|c| Some((c.win, c.to?))) else { return };
         if wins::move_to(win, &to) {
             if !self.run.hands_off && self.panel() != Some(&What::Mission) {
@@ -343,7 +362,15 @@ impl App {
         self.hide_tip();
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
-        let rest = if calling { 1000 } else { 450 };
+        // A name can wait a little, the windows of an app should be there when one looks.
+        let on_app = matches!((&spot, hit), (Some((Act::App(id), _)), Some((_, Slot::Bar(_) | Slot::Pop, _))) if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()));
+        let rest = if calling {
+            1000
+        } else if on_app {
+            180
+        } else {
+            450
+        };
         let windows = match &spot {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
@@ -355,7 +382,7 @@ impl App {
                 // From one app to the next without waiting.
                 (Some(_), Some(What::Windows(_))) => {
                     self.cancel(Tick::Unhover);
-                    self.after(Tick::Tip, 60);
+                    self.after(Tick::Tip, 30);
                 }
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
@@ -601,7 +628,7 @@ impl App {
             }
             Grab::Window => {
                 self.shown.cargo = None;
-                self.st.hauled = None;
+                (self.st.hauled, self.st.over) = (None, None);
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
@@ -1304,6 +1331,7 @@ impl App {
     }
     /// Go to a window that was chosen in the switcher. On a Mac the whole app comes forward.
     pub fn switch_to(&mut self, h: isize) {
+        self.st.picked = Some(h);
         if self.mac() {
             wins::activate_all(h, &self.siblings(h));
         } else {
@@ -1339,6 +1367,7 @@ impl App {
         if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
             if self.mission() {
                 self.measure();
+                self.st.picked = None;
                 self.mission_from = Some(self.pointer());
                 return self.open(What::Mission, Some(self.here()), None);
             }
