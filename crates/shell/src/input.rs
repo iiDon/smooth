@@ -282,6 +282,8 @@ impl App {
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        let more = self.panel() == Some(&What::Widget(Island::Apps)) && matches!(hit, Some((_, Slot::Pop, _)));
+        self.screens[n].magnify_more(at.map(|a| a.0).filter(|_| more), self.motion);
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
                 self.screens[n].lens_to(x);
@@ -311,7 +313,12 @@ impl App {
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
-        win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
+        win::cursor(match (&spot, hit) {
+            (Some(s), _) if s.role == Role::Field => win::Pointer::Text,
+            (Some(s), _) if matches!(s.act, Act::Resize(_)) => win::Pointer::Stretch,
+            (Some(s), Some((_, Slot::Bar(_), _))) if self.st.editing && matches!(s.act, Act::Open(What::Menu(Menu::Island(_)))) => win::Pointer::Move,
+            _ => win::Pointer::Arrow,
+        });
         // Pointing chooses in the switcher only after the cursor has moved.
         if let (Some(What::Switcher | What::Mission), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
             if self.switch_cursor.is_none() {
@@ -371,6 +378,14 @@ impl App {
         }
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
+        if let (Act::App(id), Slot::Pop, Some(What::Widget(Island::Apps))) = (&s.act, slot, self.panel()) {
+            // The list has to stay, so here the windows come in a bubble.
+            if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
+                self.shown.tip = Some(Panel { what: What::Windows(id.clone()), monitor: mon, from: r });
+                self.dirty |= topic::VIEW;
+                return;
+            }
+        }
         if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
             if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
                 if self.soft || self.shown.panel.is_none() {

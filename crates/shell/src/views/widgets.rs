@@ -1,5 +1,5 @@
 //! The panels that open above the smaller islands.
-use super::bar::*;
+use super::bar::{self, *};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
@@ -12,6 +12,8 @@ use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
+/// How many apps behind the arrow stand side by side.
+const MORE: usize = 8;
 const TRANSPORT: f32 = 44.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
@@ -36,7 +38,8 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
-                (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
+                // As if the bar went on up here.
+                (n.min(MORE) as f32 * bar::SLOT + 10.0, (n.div_ceil(MORE) as f32 * bar::H).min(max))
             }
             _ => (300.0, 200.0),
         },
@@ -145,16 +148,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let tasks = st.tasks_on(ui.ctx.monitor);
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
-                let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-                let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
-                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-                ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
-                ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
-                if !t.windows.is_empty() {
-                    let col = if st.alert(t) { c.warn } else { c.accent };
-                    ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
-                }
+                bar::app_button(ui, t, rect(5.0 + (n % MORE) as f32 * bar::SLOT, (n / MORE) as f32 * bar::H, bar::SLOT, bar::H));
             }
         }
         _ => {}

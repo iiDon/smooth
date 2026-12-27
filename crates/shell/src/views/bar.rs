@@ -574,6 +574,46 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
+/// The button of an app: its icon, how many windows it has, and the bubble with its name. The same on the bar and
+/// behind the arrow at its end.
+pub fn app_button(ui: &mut Ui, t: &smooth_core::tasks::Task, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let icon = st.cfg.bar.icon_size;
+    let name = st.app_name(&t.id);
+    let on = t.windows.contains(&st.active);
+    let alert = st.alert(t);
+    let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
+    let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+    s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
+    s.tip = Some(name.clone());
+    s.drag = Some(t.id.clone());
+    s.pic = s.drag.clone();
+    let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
+    let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
+    let draw = match ui.st.icon(key) {
+        Some(b) => Drawn::Icon(b, 1.0),
+        None => Drawn::Letter(name),
+    };
+    ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+    if !t.windows.is_empty() {
+        let w = if on {
+            16.0
+        } else if t.windows.len() > 1 {
+            9.0
+        } else {
+            4.0
+        };
+        let col = if alert {
+            c.warn
+        } else if on {
+            c.accent
+        } else {
+            c.faint
+        };
+        ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+    }
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
@@ -592,41 +632,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
-            let name = st.app_name(&t.id);
-            let on = t.windows.contains(&st.active);
-            let alert = st.alert(t);
-            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
-            s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-            s.tip = Some(name.clone());
-            s.drag = Some(t.id.clone());
-            s.pic = s.drag.clone();
-            let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-            let draw = match ui.st.icon(key) {
-                Some(b) => Drawn::Icon(b, 1.0),
-                None => Drawn::Letter(name),
-            };
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
-            if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
-                };
-                let col = if alert {
-                    c.warn
-                } else if on {
-                    c.accent
-                } else {
-                    c.faint
-                };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
-            }
-        });
+        f.add(SLOT, |ui, r| app_button(ui, t, r));
     }
     if n < tasks.len() {
         f.add(SLOT, |ui, r| {

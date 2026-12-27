@@ -79,7 +79,7 @@ pub enum Call {
 
 thread_local! {
     static QUEUE: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
-    static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
+    static CURSOR: Cell<Pointer> = const { Cell::new(Pointer::Arrow) };
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
@@ -114,11 +114,30 @@ pub fn next() -> Option<Ev> {
     }
     e
 }
-/// The pointer over text: a text cursor.
-pub fn text_cursor(on: bool) {
-    if TEXT_CURSOR.replace(on) != on {
+/// What the pointer looks like, so that it says what can be done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pointer {
+    Arrow,
+    Text,
+    /// Something that can be pulled wider.
+    Stretch,
+    /// Something that can be put elsewhere.
+    Move,
+}
+impl Pointer {
+    fn id(self) -> PCWSTR {
+        match self {
+            Pointer::Arrow => IDC_ARROW,
+            Pointer::Text => IDC_IBEAM,
+            Pointer::Stretch => IDC_SIZEWE,
+            Pointer::Move => IDC_SIZEALL,
+        }
+    }
+}
+pub fn cursor(p: Pointer) {
+    if CURSOR.replace(p) != p {
         unsafe {
-            if let Ok(c) = LoadCursorW(None, if on { IDC_IBEAM } else { IDC_ARROW }) {
+            if let Ok(c) = LoadCursorW(None, p.id()) {
                 SetCursor(Some(c));
             }
         }
@@ -182,7 +201,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Wheel(me, (w.0 >> 16) as i16 as i32, x, y));
             }
             WM_SETCURSOR => {
-                if let Ok(c) = LoadCursorW(None, if TEXT_CURSOR.get() { IDC_IBEAM } else { IDC_ARROW }) {
+                if let Ok(c) = LoadCursorW(None, CURSOR.get().id()) {
                     SetCursor(Some(c));
                 }
                 return LRESULT(1);

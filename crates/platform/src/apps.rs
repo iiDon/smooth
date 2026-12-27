@@ -246,6 +246,10 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
         p.map(image::trim)
     }
 }
+/// Is the icon of this app where its shortcut says? If not, Windows gives a blank page for it.
+pub fn draws(id: &str) -> bool {
+    item(id).ok().and_then(|i| drawn(&i, 32)).is_some()
+}
 /// Is there an icon in this program? Some only give one to their windows.
 pub fn has_icon(exe: &str) -> bool {
     unsafe { ExtractIconExW(&HSTRING::from(exe), -1, None, None, 0) > 0 }
