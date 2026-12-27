@@ -167,7 +167,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::System => Some((super::settings::island_name(i).into(), Act::Toggle(What::System(Sys::Display)))),
+        Island::System => Some((super::settings::island_name(i).into(), Act::Open(What::Menu(Menu::Hub)))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -338,7 +338,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
-        Island::System => return f.add(H, |ui, r| ui.p.icon(g::SETTINGS, r, 18.0, c.text)),
+        Island::System => return f.add(H, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.2, 2.2, 1.0, c.text, c.text)),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {

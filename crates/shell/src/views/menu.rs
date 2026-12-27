@@ -133,6 +133,26 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Hub => {
+            let home = std::env::var("USERPROFILE").unwrap_or_default();
+            vec![
+                i(g::SETTINGS, tr("Windows settings"), Act::Open(What::System(Sys::Display))),
+                i(g::BRUSH, "Smooth settings", Act::Open(What::Settings(Page::General))),
+                i(g::VOLUME[3], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))),
+                i(g::EDIT, super::edit::TITLE, Act::Open(What::Edit)),
+                None,
+                i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+                i(g::FOLDER, "Files", Act::Url(home)),
+                i(g::CODE, "Terminal", Act::Url("wt.exe".into())),
+                i(g::APPS, tr("Installed apps"), Act::Url("ms-settings:appsfeatures".into())),
+                None,
+                i(g::PICTURE, tr("Screenshot"), Act::Url("ms-screenclip:".into())),
+                i(g::PICKER, tr("Colour picker"), Act::ColorPicker),
+                None,
+                i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
+                i(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
+            ]
+        }
         Menu::Quit => {
             let first = Item { glyph: QUESTION, label: "Quit Smooth?".into(), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::CLOSE, tr("Quit"), Act::Quit), i(g::BACK, tr("Cancel"), Act::None)]

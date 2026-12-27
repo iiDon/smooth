@@ -75,6 +75,8 @@ pub enum Menu {
     Bar,
     /// How much of an island there is, and on which screens.
     Island(Island),
+    /// Behind the round button: settings, tools and what else one looks for.
+    Hub,
     /// Asks first: it is close to the other lines, and takes the bar away.
     Quit,
     Power,

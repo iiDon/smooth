@@ -264,6 +264,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.main = 1;
             What::Menu(Menu::Island(Island::Cpu))
         }
+        "menu-hub" => What::Menu(Menu::Hub),
         "menu-language" => What::Menu(Menu::Language),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
