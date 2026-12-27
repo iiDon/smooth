@@ -46,6 +46,8 @@ pub enum What {
     Settings(Page),
     /// The settings of Windows itself.
     System(Sys),
+    /// What is not on the bar, while the bar itself is being edited.
+    Edit,
     Welcome(u8),
 }
 
@@ -222,6 +224,8 @@ pub enum Act {
     Field(Field),
     Submit(Field),
     Slide(Slide),
+    /// The end of an island, to pull it longer or shorter.
+    Resize(Island),
     Result(usize),
     Session(Session),
     Wifi(bool),
@@ -435,6 +439,8 @@ pub struct State {
     pub timer: Option<Timer>,
 
     // The interface itself.
+    /// `What::Edit` is open.
+    pub editing: bool,
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
@@ -518,6 +524,7 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            editing: false,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,

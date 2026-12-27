@@ -431,6 +431,10 @@ impl App {
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         if self.dirty != 0 {
+            let editing = self.panel() == Some(&What::Edit);
+            if std::mem::replace(&mut self.st.editing, editing) != editing {
+                self.dirty = topic::ALL;
+            }
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
@@ -1545,7 +1549,7 @@ impl App {
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                used: self.st.editing || panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });

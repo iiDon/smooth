@@ -75,7 +75,6 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st),
             _ => bar::H,
         };
         // Panels grow away from the edge.
@@ -87,7 +86,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = MARGIN + bar::PILL_H + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -230,6 +229,34 @@ mod tests {
         let w = before.last().unwrap().1.right() - before[0].1.x + 2.0 * MARGIN + GAP + bar::H;
         let v = islands(&st, &sh, &mut screen(w, 864.0).0, None);
         assert_eq!(v[v.len() - 2].1.right() + GAP, v[v.len() - 1].1.x);
+    }
+    #[test]
+    fn every_length_is_longer_than_the_one_before() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.github = vec![];
+        st.screen.add(smooth_core::date::Date::of(st.now), "app", 600);
+        for &i in Island::ALL {
+            let mut before = 0.0;
+            for &l in i.lengths().iter().filter(|l| i != Island::ScreenTime || **l != smooth_core::config::Length::Long) {
+                st.cfg.bar.resize(i, l);
+                let (w, h) = bar::size(&st, &sh, ctx, i);
+                assert!(w > before && h == bar::H || i == Island::Tray, "{i:?} {l:?}: {w} after {before}");
+                before = w;
+            }
+        }
+    }
+    #[test]
+    fn the_pill_does_not_push_its_neighbours() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let quiet = islands(&st, &sh, &mut ctx, None);
+        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        assert_eq!(islands(&st, &sh, &mut ctx, None), quiet);
+        st.volume_until = None;
+        let note = smooth_platform::notify::Note { id: 1, app: "Chat".into(), aumid: String::new(), title: "A long title ".repeat(9), body: "And more to say".into(), at: 0, face: None, link: None };
+        st.toast = Some(crate::state::Toast { note, until: std::time::Instant::now() + std::time::Duration::from_secs(60), to: crate::state::To::Sender });
+        assert_eq!(islands(&st, &sh, &mut ctx, None), quiet);
     }
     #[test]
     fn no_more_apps_than_wanted() {

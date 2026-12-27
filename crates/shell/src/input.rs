@@ -39,6 +39,8 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    /// The end of an island: where it was taken, and how wide the island was then.
+    Length(Island, f32, f32),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -138,7 +140,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && (self.st.editing || *i != Island::Pill && self.shown.panel.is_none()) => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -175,6 +177,11 @@ impl App {
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
+            }
+            Grab::Length(i, from, w) => {
+                // The row stays in the middle, so an island grows to both sides.
+                let (i, want) = (*i, w + (x - from) * 2.0);
+                self.stretch(n, i, want);
             }
             Grab::Window => {}
         }
@@ -383,6 +390,7 @@ impl App {
                 self.slide(s, r, thick, x);
                 Grab::Slide(s.clone(), r, thick)
             }
+            (Act::Resize(i), Button::Left) => Grab::Length(*i, x, self.screens[n].island(*i).map_or(0.0, |r| r.w)),
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
                 self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
@@ -511,7 +519,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::Length(..) => {}
         }
     }
 
@@ -587,6 +595,33 @@ impl App {
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
             self.set(|c| c.bar.pins = Some(pins));
+        }
+    }
+    /// Give an island the length that comes closest to that width.
+    fn stretch(&mut self, n: usize, i: Island, want: f32) {
+        if i == Island::Apps {
+            use crate::views::bar::SLOT;
+            let all = self.st.tasks_on(self.screens[n].m.id).len();
+            // Start has a place too, and so has the arrow when not all are there.
+            let places = ((want - 10.0) / SLOT - 1.0).round().max(2.0) as usize;
+            let most = if places >= all { 0 } else { places - 1 };
+            if most != self.st.cfg.bar.most_apps {
+                self.set(|c| c.bar.most_apps = most);
+            }
+            return;
+        }
+        let now = self.st.cfg.bar.length(i);
+        let mut best = (f32::MAX, now);
+        for &l in i.lengths() {
+            self.st.cfg.bar.resize(i, l);
+            let off = (self.screens[n].width(&self.st, i) - want).abs();
+            if off < best.0 {
+                best = (off, l);
+            }
+        }
+        self.st.cfg.bar.resize(i, now);
+        if best.1 != now {
+            self.set(|c| c.bar.resize(i, best.1));
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {

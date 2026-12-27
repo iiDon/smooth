@@ -17,6 +17,10 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// How much of itself an island shows. An icon alone tells the rest when it is pointed at.
+    Length { Full, Icon, Short, Long }
+);
+choice!(
     /// Alt+Tab: a live picture of every window, or as on a Mac one icon for every app.
     Switcher { Windows, Mac }
 );
@@ -134,9 +138,16 @@ impl Island {
         Island::ShowDesktop,
         Island::System,
     ];
-    /// Those that can shrink to a mere icon, which tells the rest when pointed at.
-    pub fn shrinks(self) -> bool {
-        matches!(self, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Github | Island::ScreenTime)
+    /// The lengths it comes in, shortest first.
+    pub fn lengths(self) -> &'static [Length] {
+        use Length::*;
+        match self {
+            Island::Memory | Island::Disk | Island::Network => &[Icon, Short, Full],
+            Island::Cpu | Island::Github | Island::ScreenTime => &[Icon, Short, Full, Long],
+            Island::Pill | Island::Wallpaper => &[Short, Full, Long],
+            Island::Status => &[Short, Full],
+            _ => &[Full],
+        }
     }
     /// These are always there; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -206,8 +217,8 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
-    /// Shown as an icon alone. Hiding one does not change this.
-    pub icon_only: Vec<Island>,
+    /// Only those that are not `Full`.
+    pub sizes: BTreeMap<Island, Length>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -246,22 +257,22 @@ impl Bar {
             self.order.swap(at, if right { at + 1 } else { at - 1 });
         }
     }
-    pub fn small(&self, i: Island) -> bool {
-        i.shrinks() && self.icon_only.contains(&i)
+    pub fn length(&self, i: Island) -> Length {
+        self.sizes.get(&i).copied().filter(|l| i.lengths().contains(l)).unwrap_or_default()
     }
-    /// `None`: not on the bar. `Some(true)`: there as an icon alone.
-    pub fn show(&mut self, i: Island, how: Option<bool>) {
-        match how {
-            None => self.order.retain(|o| *o != i || i.fixed()),
-            Some(icon) => {
-                if !self.order.contains(&i) {
-                    self.order.push(i);
-                }
-                self.icon_only.retain(|o| *o != i);
-                if icon {
-                    self.icon_only.push(i);
-                }
-            }
+    pub fn resize(&mut self, i: Island, to: Length) {
+        if to == Length::Full {
+            self.sizes.remove(&i);
+        } else if i.lengths().contains(&to) {
+            self.sizes.insert(i, to);
+        }
+    }
+    /// Hiding an island does not change its length.
+    pub fn show(&mut self, i: Island, on: bool) {
+        if !on {
+            self.order.retain(|o| *o != i || i.fixed());
+        } else if !self.order.contains(&i) {
+            self.order.push(i);
         }
     }
     pub fn toggle_tray_pin(&mut self, key: &str) {
@@ -399,7 +410,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai, System],
-            icon_only: vec![],
+            sizes: BTreeMap::new(),
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -595,12 +606,16 @@ mod tests {
         b.shift(Island::Cpu, true);
         assert_eq!(b.order, [Island::Status, Island::Cpu, Island::Apps, Island::Pill, Island::System]);
         assert_eq!((b.can_move(Island::Status), b.can_move(Island::System), b.can_move(Island::Disk)), ((false, true), (true, false), (false, false)));
-        b.show(Island::Cpu, Some(true));
-        b.show(Island::Cpu, None);
-        assert!(b.small(Island::Cpu) && !b.order.contains(&Island::Cpu), "hidden, and still small when it comes back");
-        b.show(Island::Cpu, Some(false));
-        assert!(!b.small(Island::Cpu) && b.order.last() == Some(&Island::Cpu));
-        b.show(Island::Pill, None);
+        b.resize(Island::Cpu, Length::Icon);
+        b.show(Island::Cpu, false);
+        assert!(!b.order.contains(&Island::Cpu));
+        b.show(Island::Cpu, true);
+        assert_eq!((b.length(Island::Cpu), b.order.last()), (Length::Icon, Some(&Island::Cpu)), "as short as it was before");
+        b.resize(Island::Status, Length::Icon);
+        assert_eq!(b.length(Island::Status), Length::Full, "it has no such length");
+        let c = Config { bar: b.clone(), ..Default::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar, b);
+        b.show(Island::Pill, false);
         assert!(b.order.contains(&Island::Pill));
     }
     #[test]

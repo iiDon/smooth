@@ -62,7 +62,7 @@ pub fn panel_owner(w: &What) -> Option<Island> {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::System(_) | What::Welcome(_) | What::Switcher)
+    matches!(w, What::Settings(_) | What::System(_) | What::Edit | What::Welcome(_) | What::Switcher)
 }
 
 /// How much of the bar a screen shows.
@@ -424,6 +424,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Edit => layout::popover(st, cx.ctx, rect(cx.ctx.w / 2.0, 0.0, 0.0, 0.0), s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -701,6 +702,10 @@ impl Overlay {
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
+    }
+    /// How wide an island would be.
+    pub fn width(&self, st: &State, i: Island) -> f32 {
+        views::bar::size(st, &self.gfx.shared, self.ctx, i).0
     }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)

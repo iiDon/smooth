@@ -89,8 +89,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "bar-icons" => {
-            st.cfg.bar.icon_only = Island::ALL.iter().copied().filter(|i| i.shrinks()).collect();
+            Island::ALL.iter().for_each(|i| st.cfg.bar.resize(*i, i.lengths()[0]));
             return Some(vec![]);
+        }
+        "bar-edit" => {
+            st.editing = true;
+            return Some(vec![]);
+        }
+        "edit" => {
+            st.cfg.bar.show(Island::Cpu, false);
+            What::Edit
         }
         "home" => What::Home,
         "month" => {

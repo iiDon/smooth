@@ -296,6 +296,7 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
+            l.button(super::edit::TITLE, "Move, resize and remove right on the bar. Also in its right-click menu", "Edit", Act::Open(What::Edit));
             l.note("In the order they have on the bar, from left to right. The arrows move them; dragging them along the bar does too. An icon alone tells the rest when you point at it.");
             let hidden = Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray && !cfg.bar.order.contains(i));
             for i in cfg.bar.order.iter().copied().chain(hidden) {
@@ -547,16 +548,28 @@ fn rows(l: &mut List, p: Page) {
 fn island_row(l: &mut List, i: Island) {
     const ARROW: f32 = 34.0;
     let bar = &l.ui.st.cfg.bar;
-    let (name, on, small, ways) = (island_name(i), bar.order.contains(&i), bar.small(i), bar.can_move(i));
-    let show = |how: Option<bool>| Act::Set(Rc::new(move |c: &mut Config| c.bar.show(i, how)));
-    let items: Vec<(String, bool, Act)> = if i.fixed() || i == Island::Tray {
-        vec![]
-    } else if i.shrinks() {
-        vec![(tr("Off").into(), !on, show(None)), ("Icon".into(), on && small, show(Some(true))), ("Details".into(), on && !small, show(Some(false)))]
-    } else {
-        vec![(tr("Off").into(), !on, show(None)), (tr("On").into(), on, show(Some(false)))]
-    };
-    let w = items.len() as f32 * 76.0;
+    let (name, on, now, ways) = (island_name(i), bar.order.contains(&i), bar.length(i), bar.can_move(i));
+    let mut items: Vec<(String, bool, Act)> = vec![];
+    if !i.fixed() && i != Island::Tray {
+        items.push((tr("Off").into(), !on, Act::Set(Rc::new(move |c| c.bar.show(i, false)))));
+    }
+    if !items.is_empty() || i.lengths().len() > 1 {
+        for &x in i.lengths() {
+            let label = match x {
+                Length::Icon => "Icon",
+                Length::Short => "Short",
+                Length::Long => "Long",
+                Length::Full if i.lengths().len() > 1 => "Full",
+                Length::Full => tr("On"),
+            };
+            let act = move |c: &mut Config| {
+                c.bar.show(i, true);
+                c.bar.resize(i, x);
+            };
+            items.push((label.into(), on && now == x, Act::Set(Rc::new(act))));
+        }
+    }
+    let w = items.len() as f32 * 60.0;
     let Some(mut q) = l.row(name, "", w + 2.0 * ARROW + 10.0) else { return };
     for (free, right, glyph, label) in [(ways.1, true, g::RIGHT, "Move right"), (ways.0, false, g::LEFT, "Move left")] {
         let r = q.cut_right(ARROW).center(30.0, 30.0);
