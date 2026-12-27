@@ -184,8 +184,8 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
-    /// How wide each of them is.
-    pub slot: f32,
+    /// How many there are places for. Those without an app stay empty. 0: just what is needed.
+    pub places: usize,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

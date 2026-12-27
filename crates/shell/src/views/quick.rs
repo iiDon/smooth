@@ -11,8 +11,12 @@ const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
-fn tray(st: &State) -> Vec<usize> {
-    st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
+/// The programs in the background in the user's order; new ones go to its end.
+pub fn tray(st: &State) -> Vec<usize> {
+    let mut v: Vec<usize> = st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect();
+    let order = &st.cfg.bar.tray_order;
+    v.sort_by_key(|i| order.iter().position(|k| *k == st.tray[*i].pin_key).unwrap_or(order.len()));
+    v
 }
 
 fn tray_label(st: &State, i: usize) -> String {
@@ -30,6 +34,9 @@ pub(super) fn toggle_pin(key: String) -> Act {
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let tip = tray_label(ui.st, i);
+    if ui.st.tray_held.as_ref().is_some_and(|k| *k == ui.st.tray[i].pin_key) {
+        ui.p.fill(q, 11.0, ui.c.accent.alpha(0.3));
+    }
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
@@ -50,7 +57,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
 fn brightness_never_controls_a_different_screen() {
     let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, slot: 42.0, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, places: 0, monitor: 1, w: 1920.0, h: 1080.0 };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
@@ -499,7 +506,7 @@ mod tests {
     fn mixer_keeps_volume_and_tray_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 10, slot: 42.0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 10, places: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main);
         st.mixer = true;
         assert_eq!(size(&st, ctx, Quick::Main), closed);

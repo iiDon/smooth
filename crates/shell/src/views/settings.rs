@@ -212,6 +212,14 @@ macro_rules! picks {
     };
 }
 
+pub fn length_name(l: Length) -> &'static str {
+    match l {
+        Length::Icon => "Icon",
+        Length::Short => "Short",
+        Length::Long => "Long",
+        Length::Full => "Full",
+    }
+}
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -308,11 +316,6 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
-            l.pick(
-                "Most apps on the bar",
-                "The others are behind the arrow at the end",
-                picks!(cfg.bar.most_apps, bar.most_apps; tr("Auto") => 0, "6" => 6, "8" => 8, "10" => 10, "12" => 12, "15" => 15),
-            );
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
@@ -556,11 +559,8 @@ fn island_row(l: &mut List, i: Island) {
     if !items.is_empty() || i.lengths().len() > 1 {
         for &x in i.lengths() {
             let label = match x {
-                Length::Icon => "Icon",
-                Length::Short => "Short",
-                Length::Long => "Long",
-                Length::Full if i.lengths().len() > 1 => "Full",
-                Length::Full => tr("On"),
+                Length::Full if i.lengths().len() == 1 => tr("On"),
+                x => length_name(x),
             };
             let act = move |c: &mut Config| {
                 c.bar.show(i, true);
@@ -569,13 +569,17 @@ fn island_row(l: &mut List, i: Island) {
             items.push((label.into(), on && now == x, Act::Set(Rc::new(act))));
         }
     }
-    let w = items.len() as f32 * 60.0;
-    let Some(mut q) = l.row(name, "", w + 2.0 * ARROW + 10.0) else { return };
+    let w = items.len() as f32 * 56.0;
+    let Some(mut q) = l.row(name, "", w + 3.0 * ARROW + 10.0) else { return };
     for (free, right, glyph, label) in [(ways.1, true, g::RIGHT, "Move right"), (ways.0, false, g::LEFT, "Move left")] {
         let r = q.cut_right(ARROW).center(30.0, 30.0);
         if free {
             l.ui.icon_button(r, glyph, label, Act::Set(Rc::new(move |c| c.bar.shift(i, right)))).detail = name.into();
         }
+    }
+    let screens = q.cut_right(ARROW).center(30.0, 30.0);
+    if Bar::can_choose_screen(i) && l.ui.st.monitors.len() > 1 {
+        l.ui.icon_button(screens, g::SCREEN, "Which screens", Act::Open(What::Menu(Menu::Island(i)))).detail = name.into();
     }
     q.cut_right(10.0);
     if !items.is_empty() {

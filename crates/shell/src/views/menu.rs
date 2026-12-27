@@ -83,6 +83,52 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
+        Menu::Island(x) => {
+            use smooth_core::config::{Bar, Config, Island};
+            let x = *x;
+            let bar = &st.cfg.bar;
+            let set = |f: Box<dyn Fn(&mut Config)>| Act::Set(std::rc::Rc::from(f));
+            let line = |on: bool, label: &str, act| i(if on { g::CHECK } else { NONE }, label, act);
+            let title = |s: &str| Some(Item { glyph: QUESTION, label: s.into(), act: Act::None, bad: false });
+            let mut v = vec![title(super::settings::island_name(x))];
+            if x.lengths().len() > 1 {
+                v.push(None);
+                v.extend(x.lengths().iter().map(|&l| line(bar.length(x) == l, super::settings::length_name(l), set(Box::new(move |c| c.bar.resize(x, l))))));
+            }
+            if x == Island::Apps {
+                let places = st.app_places(monitor);
+                let name = st.monitors.iter().find(|m| m.0 == monitor).map_or(String::new(), |m| m.1.clone());
+                v.push(None);
+                v.push(line(
+                    places == 0,
+                    "As wide as the open apps",
+                    set(Box::new(move |c| {
+                        c.bar.app_places.remove(&name);
+                    })),
+                ));
+                if places > 0 {
+                    v.push(line(true, &format!("Always {places} places on this screen"), Act::None));
+                }
+            }
+            if Bar::can_choose_screen(x) && st.monitors.len() > 1 {
+                let now = bar.screens.get(&x).map(String::as_str);
+                v.push(None);
+                v.push(line(now.is_none(), "On every screen", set(Box::new(move |c| c.bar.put_on(x, None)))));
+                v.push(line(now == Some(Bar::MAIN), "Only on the main screen", set(Box::new(move |c| c.bar.put_on(x, Some(Bar::MAIN))))));
+                for (id, name) in &st.monitors {
+                    // `\\.\DISPLAY3` is number 3 in the settings of Windows as well.
+                    let n: String = name.chars().filter(char::is_ascii_digit).collect();
+                    let label = format!("Only on screen {n}{}", if *id == monitor { " (this one)" } else { "" });
+                    let name = name.clone();
+                    v.push(line(now == Some(name.as_str()), &label, set(Box::new(move |c| c.bar.put_on(x, Some(&name))))));
+                }
+            }
+            if !x.fixed() && bar.order.contains(&x) {
+                v.push(None);
+                v.push(bad(g::DELETE, tr("Remove"), set(Box::new(move |c| c.bar.show(x, false)))));
+            }
+            v
+        }
         Menu::Quit => {
             let first = Item { glyph: QUESTION, label: "Quit Smooth?".into(), act: Act::None, bad: false };
             vec![Some(first), None, bad(g::CLOSE, tr("Quit"), Act::Quit), i(g::BACK, tr("Cancel"), Act::None)]

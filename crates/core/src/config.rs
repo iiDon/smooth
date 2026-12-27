@@ -243,10 +243,13 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// An arrow that opens the programs in the background, as the taskbar of Windows has.
     pub tray_arrow: bool,
-    /// No more app buttons than this; the others are behind the arrow at their end. 0: as many as there is room for.
-    pub most_apps: usize,
-    /// How far apart the app buttons stand.
-    pub app_slot: f32,
+    /// How many places the apps have on a screen, by its name. An empty place is there for the next app, so nothing
+    /// moves when one is opened; what does not fit is behind the arrow. Without a number there are as many as needed.
+    pub app_places: BTreeMap<String, usize>,
+    /// Islands that are not on every screen: `MAIN`, or what Windows calls the screen.
+    pub screens: BTreeMap<Island, String>,
+    /// The user's arrangement of the programs in the background, by the keys they are pinned with.
+    pub tray_order: Vec<String>,
 }
 
 impl Bar {
@@ -270,6 +273,36 @@ impl Bar {
             self.sizes.insert(i, to);
         }
     }
+    /// The pill, the apps and the clock belong to every bar.
+    pub fn can_choose_screen(i: Island) -> bool {
+        !matches!(i, Island::Pill | Island::Apps | Island::Status)
+    }
+    /// Whether an island is on the bar of this screen. `known`: the names of all screens. One that is gone leaves its
+    /// islands to the main screen, so that nothing gets lost.
+    pub fn on_screen(&self, i: Island, name: &str, main: bool, known: &[&str]) -> bool {
+        match self.screens.get(&i).map(String::as_str).filter(|_| Bar::can_choose_screen(i)) {
+            None => true,
+            Some(s) if s != Bar::MAIN && known.contains(&s) => s == name,
+            Some(_) => main,
+        }
+    }
+    /// `None`: on every screen.
+    pub fn put_on(&mut self, i: Island, screen: Option<&str>) {
+        match screen {
+            Some(s) => drop(self.screens.insert(i, s.into())),
+            None => drop(self.screens.remove(&i)),
+        }
+    }
+    /// Put one of the programs in the background in the place of another. `shown` are the keys in the order they have now.
+    pub fn move_tray(&mut self, shown: &[String], key: &str, to: &str) {
+        let (Some(from), Some(at)) = (shown.iter().position(|k| k == key), shown.iter().position(|k| k == to)) else { return };
+        let mut v = shown.to_vec();
+        let k = v.remove(from);
+        v.insert(at, k);
+        // Programs that do not run now keep their place among the known ones: at the end.
+        v.extend(self.tray_order.iter().filter(|k| !shown.contains(k)).cloned().collect::<Vec<_>>());
+        self.tray_order = v;
+    }
     /// Hiding an island does not change its length.
     pub fn show(&mut self, i: Island, on: bool) {
         if !on {
@@ -292,8 +325,9 @@ impl Bar {
 }
 
 impl Bar {
+    pub const MAIN: &str = "main";
     pub const SLOT: f32 = 42.0;
-    pub const SLOT_MAX: f32 = 110.0;
+    pub const PLACES: (usize, usize) = (2, 60);
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
@@ -432,8 +466,9 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             tray_arrow: true,
-            most_apps: 0,
-            app_slot: Bar::SLOT,
+            app_places: BTreeMap::new(),
+            screens: BTreeMap::new(),
+            tray_order: vec![],
         }
     }
 }
@@ -540,7 +575,7 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
-        self.bar.app_slot = if self.bar.app_slot.is_finite() { self.bar.app_slot.clamp(Bar::SLOT, Bar::SLOT_MAX) } else { Bar::SLOT };
+        self.bar.app_places.values_mut().for_each(|n| *n = (*n).clamp(Bar::PLACES.0, Bar::PLACES.1));
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -624,6 +659,35 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar, b);
         b.show(Island::Pill, false);
         assert!(b.order.contains(&Island::Pill));
+    }
+    #[test]
+    fn an_island_can_keep_to_one_screen() {
+        let mut b = Bar::default();
+        let known = ["A", "B"];
+        let on = |b: &Bar, i| (b.on_screen(i, "A", true, &known), b.on_screen(i, "B", false, &known));
+        assert_eq!(on(&b, Island::Cpu), (true, true));
+        b.put_on(Island::Cpu, Some(Bar::MAIN));
+        assert_eq!(on(&b, Island::Cpu), (true, false));
+        b.put_on(Island::Cpu, Some("B"));
+        assert_eq!(on(&b, Island::Cpu), (false, true));
+        assert!(b.on_screen(Island::Cpu, "A", true, &["A"]), "its screen is gone, so it is on the main one");
+        b.put_on(Island::Apps, Some("B"));
+        assert_eq!(on(&b, Island::Apps), (true, true), "every bar has the apps");
+        let c = Config { bar: b.clone(), ..Default::default() };
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar, b);
+        b.put_on(Island::Cpu, None);
+        assert_eq!(on(&b, Island::Cpu), (true, true));
+    }
+    #[test]
+    fn programs_in_the_background_keep_their_arrangement() {
+        let keys = |s: &str| s.chars().map(|c| c.to_string()).collect::<Vec<_>>();
+        let mut b = Bar { tray_order: keys("xb"), ..Default::default() };
+        b.move_tray(&keys("abcd"), "a", "c");
+        assert_eq!(b.tray_order, keys("bcadx"));
+        b.move_tray(&keys("bcad"), "d", "b");
+        assert_eq!(b.tray_order, keys("dbcax"));
+        b.move_tray(&keys("dbca"), "?", "b");
+        assert_eq!(b.tray_order, keys("dbcax"));
     }
     #[test]
     fn the_system_button_is_always_there() {

@@ -41,6 +41,8 @@ pub enum Grab {
     Island(Island),
     /// The end of an island: where it was taken, and how wide the island was then.
     Length(Island, f32, f32),
+    /// A program in the background, being moved among the others.
+    Tray,
     /// The settings, and where on them the pointer holds.
     Sheet(f32, f32),
     /// A window hanging on the pointer by its picture.
@@ -134,7 +136,19 @@ impl App {
                 if *button != Button::Left {
                     return;
                 }
+                let tray = |a: &App| match a.screens[n].spot(*slot, *place).map(|(s, _)| &s.act) {
+                    Some(Act::Tray(i)) if a.panel().is_some() => a.st.tray.get(*i).map(|t| t.pin_key.clone()).filter(|k| !k.is_empty()),
+                    _ => None,
+                };
                 match (slot, drag.clone()) {
+                    _ if far > APP_DRAG && tray(self).is_some() => {
+                        let (key, slot, place) = (tray(self), *slot, *place);
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        self.st.tray_held.clone_from(&key);
+                        self.grab = Grab::Tray;
+                        self.drag_tray(n, x, y);
+                    }
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
@@ -185,6 +199,7 @@ impl App {
                 let (i, want) = (*i, w + (x - from) * 2.0);
                 self.stretch(n, i, want);
             }
+            Grab::Tray => self.drag_tray(n, x, y),
             Grab::Sheet(dx, dy) => {
                 (self.shown.moved, self.shown.moving) = (Some((x - dx, y - dy)), true);
                 self.dirty |= topic::PLACE;
@@ -503,6 +518,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
+            Grab::Tray => self.drop_tray(),
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -536,6 +552,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Sheet(..) => self.shown.moving = false,
+            Grab::Tray => self.drop_tray(),
             Grab::Text(..) | Grab::Length(..) => {}
         }
     }
@@ -614,17 +631,31 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
+    /// The held program takes the place of the one under the pointer, and the others move up.
+    fn drag_tray(&mut self, n: usize, x: f32, y: f32) {
+        self.dirty |= topic::TRAY;
+        let Some(key) = self.st.tray_held.clone() else { return };
+        let Some((slot, Some(place))) = self.screens[n].hit(&self.st, x, y) else { return };
+        let Some(Act::Tray(i)) = self.screens[n].spot(slot, place).map(|(s, _)| s.act.clone()) else { return };
+        let Some(to) = self.st.tray.get(i).map(|t| t.pin_key.clone()).filter(|k| *k != key && !k.is_empty()) else { return };
+        let shown: Vec<String> = crate::views::quick::tray(&self.st).into_iter().map(|i| self.st.tray[i].pin_key.clone()).collect();
+        self.set(|c| c.bar.move_tray(&shown, &key, &to));
+    }
+    fn drop_tray(&mut self) {
+        self.st.tray_held = None;
+        self.dirty |= topic::TRAY;
+    }
     /// Give an island the length that comes closest to that width.
     fn stretch(&mut self, n: usize, i: Island, want: f32) {
         if i == Island::Apps {
             use smooth_core::config::Bar;
-            let all = self.st.tasks_on(self.screens[n].m.id).len();
-            // Start has a place too, and so has the arrow when not all are there.
-            let places = ((want - 10.0) / Bar::SLOT - 1.0).round().max(2.0) as usize;
-            // Longer than all of them need: then they stand further apart.
-            let (most, slot) = if places >= all { (0, ((want - 10.0) / (all + 1) as f32).round().clamp(Bar::SLOT, Bar::SLOT_MAX)) } else { (places - 1, Bar::SLOT) };
-            if (most, slot) != (self.st.cfg.bar.most_apps, self.st.cfg.bar.app_slot) {
-                self.set(|c| (c.bar.most_apps, c.bar.app_slot) = (most, slot));
+            let monitor = self.screens[n].m.id;
+            let places = (((want - 10.0) / Bar::SLOT - 1.0).round().max(0.0) as usize).clamp(Bar::PLACES.0, Bar::PLACES.1);
+            if places != self.st.app_places(monitor) {
+                let name = self.screens[n].m.name.clone();
+                self.set(|c| {
+                    c.bar.app_places.insert(name, places);
+                });
             }
             return;
         }

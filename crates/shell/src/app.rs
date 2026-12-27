@@ -1255,6 +1255,7 @@ impl App {
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
         self.st.main = self.st.monitor;
+        self.st.monitors = self.screens.iter().map(|s| (s.m.id, s.m.name.clone())).collect();
         let px = match self.st.cfg.general.switcher {
             // Its icons are the biggest there are.
             smooth_core::config::Switcher::Mac => 128,

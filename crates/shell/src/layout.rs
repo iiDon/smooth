@@ -18,28 +18,21 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let mut items: Vec<_> = order.iter().filter(|i| st.island_on(**i, ctx.monitor)).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
-    let mut slot = st.cfg.bar.app_slot;
+    let places = st.app_places(ctx.monitor);
+    // One place of a fixed number goes to the arrow, if they are not enough.
+    let want = if places > 0 && n > places { places - 1 } else { n };
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
-        // Space between the apps is only for when there is some to spare. Start has a place too.
-        slot = slot.min(((room - 10.0) / (n.min(if st.cfg.bar.most_apps > 0 { st.cfg.bar.most_apps + 1 } else { n }) + 1) as f32).floor()).max(bar::SLOT);
-        ctx.slot = slot;
-        ctx.apps = fit_apps(n, slot, 10.0 + slot, room);
-        let most = st.cfg.bar.most_apps;
-        if most > 0 && n > most {
-            // It is meant to be so few, so nothing has to go for the others.
-            ctx.apps = ctx.apps.min(most);
-            if ctx.apps == most && room >= least {
-                break;
-            }
-        }
-        if ctx.apps >= n.min(4) && room >= least {
+        ctx.apps = fit_apps(n, bar::SLOT, least, room).min(want);
+        // Empty places are the first to go.
+        ctx.places = places.min(((room - least) / bar::SLOT).max(0.0) as usize);
+        if ctx.apps >= want.min(4) && room >= least {
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
@@ -128,7 +121,7 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, slot: bar::SLOT, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, places: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -267,32 +260,34 @@ mod tests {
         assert_eq!(islands(&st, &sh, &mut ctx, None), quiet);
     }
     #[test]
-    fn apps_stand_apart_only_where_there_is_room() {
+    fn apps_have_the_places_they_were_given() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
-        st.tasks = (0..5).map(|i| smooth_core::tasks::Task { id: format!("a{i}"), windows: vec![], pinned: true }).collect();
-        let wide = |ctx: &mut Ctx, st: &State| islands(st, &sh, ctx, None).into_iter().find(|i| i.0 == Island::Apps).unwrap().1.w;
-        let before = wide(&mut ctx, &st);
-        st.cfg.bar.app_slot = 70.0;
-        assert_eq!((wide(&mut ctx, &st), ctx.apps), (before + 6.0 * 28.0, 5));
-        for w in [1500.0, 1366.0, 1100.0] {
-            let mut small = screen(w, 900.0).0;
-            let v = islands(&st, &sh, &mut small, None);
-            assert!(small.apps == 5 && v[0].1.x >= MARGIN && v[v.len() - 1].1.right() <= w, "{w}");
+        st.monitors = vec![(0, "A".into()), (7, "B".into())];
+        let open = |st: &mut State, n: usize| st.tasks = (0..n).map(|i| smooth_core::tasks::Task { id: format!("a{i}"), windows: vec![], pinned: true }).collect();
+        let row = |ctx: &mut Ctx, st: &State| islands(st, &sh, ctx, None);
+        open(&mut st, 5);
+        let tight = row(&mut ctx, &st);
+        st.cfg.bar.app_places.insert("A".into(), 9);
+        let roomy = row(&mut ctx, &st);
+        let apps = |v: &[(Island, Rect)]| v.iter().find(|i| i.0 == Island::Apps).unwrap().1.w;
+        assert_eq!((apps(&roomy) - apps(&tight), ctx.apps), (4.0 * bar::SLOT, 5));
+        // Neither more nor fewer apps move anything.
+        for n in [0, 3, 9, 14] {
+            open(&mut st, n);
+            assert_eq!(row(&mut ctx, &st), roomy, "{n} apps");
+            assert_eq!(ctx.apps, if n > 9 { 8 } else { n });
         }
-    }
-    #[test]
-    fn no_more_apps_than_wanted() {
-        let sh = shared();
-        let (mut ctx, mut st) = screen(1920.0, 1080.0);
-        st.tasks = (0..12).map(|i| smooth_core::tasks::Task { id: format!("a{i}"), windows: vec![], pinned: true }).collect();
-        let all = islands(&st, &sh, &mut ctx, None).len();
-        assert_eq!(ctx.apps, 12);
-        st.cfg.bar.most_apps = 8;
-        assert_eq!((islands(&st, &sh, &mut ctx, None).len(), ctx.apps), (all, 8));
-        st.cfg.bar.most_apps = 12;
-        islands(&st, &sh, &mut ctx, None);
-        assert_eq!(ctx.apps, 12, "no arrow when they all fit");
+        // Another screen has its own number, and on a small one the empty places go first.
+        open(&mut st, 5);
+        ctx.monitor = 7;
+        assert_eq!(row(&mut ctx, &st), tight);
+        st.cfg.bar.app_places.insert("A".into(), 60);
+        for w in [1920.0, 1366.0, 1100.0] {
+            let mut ctx = screen(w, 900.0).0;
+            let v = row(&mut ctx, &st);
+            assert!(ctx.apps == 5 && v[0].1.x >= 0.0 && v[v.len() - 1].1.right() <= w, "{w}: {v:?}");
+        }
     }
     #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {

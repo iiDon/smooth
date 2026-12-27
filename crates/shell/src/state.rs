@@ -71,6 +71,8 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    /// How much of an island there is, and on which screens.
+    Island(Island),
     /// Asks first: it is close to the other lines, and takes the bar away.
     Quit,
     Power,
@@ -460,6 +462,10 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
+    /// All of them, with the names Windows has for them.
+    pub monitors: Vec<(isize, String)>,
+    /// The program in the background that is being moved.
+    pub tray_held: Option<String>,
     pub claude_ready: bool,
     pub autostart: bool,
 }
@@ -541,6 +547,8 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
+            monitors: vec![],
+            tray_held: None,
             claude_ready: false,
             autostart: false,
         }
@@ -602,6 +610,17 @@ impl State {
     fn own_only(&self, monitor: isize) -> bool {
         let b = &self.cfg.bar;
         b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
+    }
+    /// How many places the user wants for the apps of a screen, or 0.
+    pub fn app_places(&self, monitor: isize) -> usize {
+        let name = self.monitors.iter().find(|m| m.0 == monitor).map(|m| &m.1);
+        name.and_then(|n| self.cfg.bar.app_places.get(n)).copied().unwrap_or(0)
+    }
+    /// Whether an island belongs on the bar of that screen.
+    pub fn island_on(&self, i: Island, monitor: isize) -> bool {
+        let known: Vec<&str> = self.monitors.iter().map(|m| m.1.as_str()).collect();
+        let name = self.monitors.iter().find(|m| m.0 == monitor).map_or("", |m| m.1.as_str());
+        self.cfg.bar.on_screen(i, name, monitor == self.main, &known)
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

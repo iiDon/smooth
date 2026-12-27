@@ -92,7 +92,7 @@ fn handles(ui: &mut Ui, i: Island) {
     let name = super::settings::island_name(i);
     ui.out.spots.clear();
     ui.p.stroke(a.inset(1.0, 1.0), a.h / 2.0 - 1.0, 1.4, c.accent.alpha(0.55));
-    ui.spot(a, name, a.h / 2.0, Act::None);
+    ui.spot(a, name, a.h / 2.0, Act::Open(What::Menu(Menu::Island(i)))).alt = Act::Open(What::Menu(Menu::Island(i)));
     if i == Island::Apps || i.lengths().len() > 1 {
         // On the rim itself, around its lower right corner.
         let q = a.h / 2.0;
@@ -578,7 +578,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
     f.gap(5.0);
-    f.add(ctx.slot, |ui, r| {
+    f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
         let act = match st.cfg.general.start_opens {
@@ -592,7 +592,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(ctx.slot, |ui, r| {
+        f.add(SLOT, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
@@ -629,13 +629,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         });
     }
     if n < tasks.len() {
-        f.add(ctx.slot, |ui, r| {
+        f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::RIGHT, r, 14.0, if alert { c.warn } else { c.text });
             let s = ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
             s.tip = Some(format!("{}: {}", tr("More apps"), tasks.len() - n));
         });
     }
+    f.gap(SLOT * ctx.places.saturating_sub(n + (n < tasks.len()) as usize) as f32);
     f.gap(5.0);
 }
 
