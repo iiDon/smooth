@@ -241,7 +241,10 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);
-        self.spot(r, label, r.h / 2.0, act)
+        let s = self.spot(r, label, r.h / 2.0, act);
+        // There are no words on it, so it says them when it is pointed at.
+        s.tip = Some(label.into());
+        s
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {

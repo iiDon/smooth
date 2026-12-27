@@ -341,7 +341,8 @@ impl App {
             return self.open_soft(What::Shot, mon, r);
         }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
-            if self.soft {
+            // A button on a panel that opened by itself must not take that panel away.
+            if self.soft && matches!(slot, Slot::Bar(_)) {
                 self.close(false);
             }
             self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r });
