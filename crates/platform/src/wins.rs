@@ -47,6 +47,24 @@ pub struct Lister {
     owners: RefCell<HashMap<isize, Owner>>,
 }
 
+/// The window with the wallpaper and the icons, behind all screens at once, and where it lies.
+pub fn desktop() -> Option<(isize, Rect)> {
+    unsafe {
+        let h = FindWindowW(w!("Progman"), None).ok()?;
+        let mut r = RECT::default();
+        GetWindowRect(h, &mut r).ok()?;
+        Some((id(h), rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)))
+    }
+}
+/// Whether the desktop itself has the keyboard.
+pub fn on_desktop() -> bool {
+    matches!(class(unsafe { GetForegroundWindow() }).as_str(), "Progman" | "WorkerW")
+}
+/// The same, and Esc has nothing else to do there, such as closing a menu or giving up a new name.
+pub fn idle_desktop() -> bool {
+    let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    on_desktop() && unsafe { GetGUIThreadInfo(0, &mut g) }.is_ok() && (g.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 == 0 && class(g.hwndFocus) != "Edit"
+}
 fn class(h: HWND) -> String {
     let mut b = [0u16; 128];
     let n = unsafe { GetClassNameW(h, &mut b) };

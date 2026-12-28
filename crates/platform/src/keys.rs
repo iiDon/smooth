@@ -11,6 +11,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
+    /// Esc on the desktop, see `AWAY`.
+    Back,
     /// Keys were let go that may have changed the language of the keyboard.
     Language,
     /// The Windows key on its own.
@@ -46,6 +48,10 @@ pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
 /// Win on its own is ours. If not, it goes to whoever else listens, also while the combinations are ours.
 pub static ALONE: AtomicBool = AtomicBool::new(true);
+/// Win on its own is for Raycast. While that does not run it is ours after all, or the Start menu of Windows would open.
+pub static RAYCAST: AtomicBool = AtomicBool::new(false);
+/// The windows have made way for the desktop, and Esc brings them back.
+pub static AWAY: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
@@ -341,6 +347,7 @@ fn native(v: VIRTUAL_KEY, shift: bool) -> bool {
 }
 
 thread_local! {
+    static LAUNCHER: RefCell<(crate::util::Runs, bool)> = const { RefCell::new((crate::util::Runs::new("Raycast.exe"), false)) };
     static STATE: RefCell<(Machine, Option<Post<Key>>)> = RefCell::new((Machine::default(), None));
 }
 
@@ -381,10 +388,17 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let injected = k.flags.contains(LLKHF_INJECTED);
+                let win_down = down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN);
+                let orphan = LAUNCHER.with_borrow_mut(|(runs, orphan)| {
+                    if win_down {
+                        *orphan = RAYCAST.load(Relaxed) && !runs.now();
+                    }
+                    *orphan
+                });
                 let on = On {
                     win_only: WIN_ONLY.load(Relaxed),
                     win: WIN.load(Relaxed),
-                    alone: ALONE.load(Relaxed),
+                    alone: ALONE.load(Relaxed) || orphan,
                     alt_tab: ALT_TAB.load(Relaxed),
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
@@ -392,7 +406,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     shots: SHOTS.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // Tried out before it matters: once Windows has seen Win it is too late.
-                    deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
+                    deaf: win_down && !mask_key(),
                 };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
@@ -411,6 +425,11 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     if !down && language(v, held(VK_LWIN) || held(VK_RWIN), held(VK_MENU), held(VK_SHIFT), held(VK_CONTROL)) {
                         if let Some(p) = post.as_ref() {
                             p(Key::Language);
+                        }
+                    }
+                    if down && v == VK_ESCAPE && AWAY.load(Relaxed) && !on.switching && !held(VK_CONTROL) && !held(VK_SHIFT) && !held(VK_MENU) && crate::wins::idle_desktop() {
+                        if let Some(p) = post.as_ref() {
+                            p(Key::Back);
                         }
                     }
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);

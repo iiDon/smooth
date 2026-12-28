@@ -46,6 +46,8 @@ pub enum Tick {
     Look,
     /// The keyboard may be another one.
     Typing,
+    /// The windows are back from behind the desktop.
+    Return,
     Cover,
     Tip,
     /// The pointer left a preview.
@@ -222,6 +224,10 @@ pub struct App {
     pub switch_all: Vec<isize>,
     /// Where the pointer was when the windows were spread out. Whoever has moved it since wants to use it, so they stay.
     pub mission_from: Option<(i32, i32)>,
+    /// The windows have made way for the desktop: since when, and which one was in front.
+    pub away: Option<(Instant, isize)>,
+    /// The one that gets the keyboard when they are back.
+    pub returning: isize,
     /// Until when a chosen part of the screen is on its way into the pill. It sets out before it is in the list.
     pub flown: Option<Instant>,
     // What was copied; see `clips`.
@@ -334,6 +340,8 @@ impl App {
             starting: vec![],
             switch_all: vec![],
             mission_from: None,
+            away: None,
+            returning: 0,
             flown: None,
             pasting: None,
             flight: None,
@@ -637,6 +645,12 @@ impl App {
                 self.after(Tick::Look, 2000);
             }
             Tick::Typing => self.typing_in(),
+            Tick::Return => {
+                if self.returning != 0 && wins::exists(self.returning) {
+                    wins::activate(self.returning);
+                }
+                self.returning = 0;
+            }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
@@ -952,8 +966,12 @@ impl App {
         self.st.typing = t;
         self.dirty |= topic::TYPING;
     }
-    fn activated(&mut self) {
+    pub fn activated(&mut self) {
         let h = wins::root_owner(wins::foreground());
+        // While they make way one after the other, each of them is in front for a moment.
+        if self.away.is_some_and(|a| a.0.elapsed() > Duration::from_millis(1500)) && h != 0 && !wins::on_desktop() && !self.screens.iter().any(|s| s.input == h) {
+            self.stay_here();
+        }
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
         }
@@ -1394,7 +1412,9 @@ impl App {
         let g = &self.st.cfg.general;
         let on = !self.run.trial && !self.game;
         let own = g.win_opens == smooth_core::config::Opens::Smooth;
-        let win_only = !self.run.trial && own && (self.game || !g.win_key);
+        let raycast = !self.run.trial && g.win_opens == smooth_core::config::Opens::Raycast;
+        let win_only = !self.run.trial && (own || raycast) && (self.game || !g.win_key);
+        keys::RAYCAST.store(raycast, Relaxed);
         keys::ALONE.store(own, Relaxed);
         keys::WIN_ONLY.store(win_only, Relaxed);
         keys::WIN.store(on && g.win_key, Relaxed);

@@ -9,6 +9,9 @@ use smooth_core::rect;
 
 const PAD: f32 = 44.0;
 const GAP: f32 = 30.0;
+/// The desktop: how high its picture is, and how far from the top of the screen. Always there, whatever is open.
+const DESK: f32 = 118.0;
+const TOP: f32 = 22.0;
 /// The name under a window.
 const NAME: f32 = 34.0;
 
@@ -27,12 +30,32 @@ pub fn draw(ui: &mut Ui) {
     }
     let win = |h: &isize| st.wins.iter().find(|w| w.hwnd == *h && w.monitor == monitor);
     let here: Vec<_> = st.spread.iter().filter_map(|h| Some((win(h)?, *st.frames.get(h)?))).collect();
+    let chosen = st.switch.get(st.selected).copied();
+    let mut rest = a;
+    if let Some((h, _)) = st.desktop {
+        rest.cut_top(TOP + DESK + NAME - PAD + GAP);
+        let w = (DESK * ui.ctx.w / ui.ctx.h).round();
+        let r = rect((a.cx() - w / 2.0).round(), a.y + TOP, w, DESK);
+        let on = chosen == Some(h);
+        if on {
+            ui.out.ring = Some((r.inset(-6.0, -6.0), 15.0));
+        }
+        let s = ui.spot(rect(r.x, r.y, r.w, r.h + NAME), "Desktop", 12.0, Act::Window(h));
+        s.role = Role::Radio(on);
+        s.glow = None;
+        // Until its live picture is there, and if there is none.
+        match &st.wallpaper {
+            Some(b) => ui.p.image(b, r, 9.0, 1.0),
+            None => ui.p.fill(r, 9.0, c.card),
+        }
+        ui.out.thumbs.push((h, r));
+        ui.center("Desktop", rect(r.x, r.bottom() + 9.0, r.w, 20.0), 13.0, if on { 600 } else { 400 }, if on { Color::WHITE } else { Color::WHITE.alpha(0.78) });
+    }
     if here.is_empty() {
-        return ui.empty(a, g::WINDOW, tr("No windows"), "");
+        return ui.empty(rest, g::WINDOW, tr("No windows"), "");
     }
     let frames: Vec<_> = here.iter().map(|w| w.1).collect();
-    let chosen = st.switch.get(st.selected).copied();
-    for ((w, _), r) in here.iter().zip(spread(&frames, a.inset(PAD, PAD), GAP, NAME, 0.86)) {
+    for ((w, _), r) in here.iter().zip(spread(&frames, rest.inset(PAD, PAD), GAP, NAME, 0.86)) {
         let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
         let on = chosen == Some(w.hwnd);
         let held = st.hauled.is_some_and(|h| h.0 == w.hwnd);
@@ -64,5 +87,5 @@ pub fn draw(ui: &mut Ui) {
         ui.text(&w.title, line, size, weight, if on { Color::WHITE } else { Color::WHITE.alpha(0.78) });
     }
     // The one in front lies on top while they fly.
-    ui.out.thumbs.sort_by_key(|t| std::cmp::Reverse(st.wins.iter().position(|w| w.hwnd == t.0)));
+    ui.out.thumbs.sort_by_key(|t| std::cmp::Reverse(st.wins.iter().position(|w| w.hwnd == t.0).unwrap_or(usize::MAX)));
 }

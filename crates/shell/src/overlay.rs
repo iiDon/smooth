@@ -519,7 +519,13 @@ impl Overlay {
                     let s = slot.take().unwrap();
                     if s.what == What::Mission {
                         let k = self.scale;
-                        let home = |h: isize| st.frames.get(&h).filter(|_| st.wins.iter().any(|w| w.hwnd == h && !w.minimized || st.picked == Some(h))).map(|f| px(*f, k));
+                        let all = rect(0.0, 0.0, self.m.w as f32, self.m.h as f32);
+                        let desk = st.desktop.map(|d| d.0).filter(|d| st.picked == Some(*d));
+                        // The desktop comes up in front of all of them.
+                        let home = |h: isize| {
+                            if desk == Some(h) { Some(all) } else { None }
+                                .or_else(|| st.frames.get(&h).filter(|_| st.wins.iter().any(|w| w.hwnd == h && !w.minimized || st.picked == Some(h))).map(|f| px(*f, k)))
+                        };
                         let time = self.thumbs.leave(&home, st.picked, motion.gather(), motion.popover());
                         s.words(false, motion.content_out(), Duration::ZERO)?;
                         // By then the windows are where the real ones are.
@@ -658,6 +664,9 @@ impl Overlay {
             }
         };
         let on = if mission { motion.spread() } else { motion.follow() };
+        if let Some((h, r)) = st.desktop.filter(|_| mission) {
+            self.thumbs.part(h, rect(self.m.x as f32 - r.x, self.m.y as f32 - r.y, self.m.w as f32, self.m.h as f32));
+        }
         self.thumbs.play(&list, 9.0 * k, on, &enter);
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {

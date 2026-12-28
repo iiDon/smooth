@@ -13,6 +13,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -28,10 +29,38 @@ pub struct At {
 
 impl App {
     pub fn show_desktop(&mut self) {
-        self.close(false);
-        if !taskbar::toggle_desktop() {
-            self.say(tr("Show desktop"), tr("That did not work"));
+        match self.away {
+            Some((_, h)) if wins::on_desktop() => self.leave_desktop(h),
+            _ => self.go_desktop(),
         }
+    }
+    /// All windows out of the way. The one in front is remembered, for the way back.
+    pub fn go_desktop(&mut self) {
+        self.activated();
+        // Ours do not count, and by now the panel may be gone that remembered it.
+        let front = Some(self.st.active).filter(|h| self.st.wins.iter().any(|w| w.hwnd == *h)).unwrap_or(0);
+        self.close(false);
+        if self.away.is_some() && wins::on_desktop() {
+            return;
+        }
+        if !taskbar::toggle_desktop() {
+            return self.say(tr("Show desktop"), tr("That did not work"));
+        }
+        self.away = Some((Instant::now(), front));
+        smooth_platform::keys::AWAY.store(true, Relaxed);
+    }
+    /// Bring them back, and `h` to the front.
+    pub fn leave_desktop(&mut self, h: isize) {
+        self.close(false);
+        self.stay_here();
+        taskbar::toggle_desktop();
+        self.returning = h;
+        self.later(Tick::Return, 160);
+    }
+    /// There is no way back any more: something else was opened.
+    pub fn stay_here(&mut self) {
+        self.away = None;
+        smooth_platform::keys::AWAY.store(false, Relaxed);
     }
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.

@@ -227,6 +227,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.spread.push(w.hwnd);
             }
             st.selected = 1;
+            st.desktop = Some((-1, Rect::default()));
             What::Mission
         }
         "bar-few" => {

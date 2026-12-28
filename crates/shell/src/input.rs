@@ -175,6 +175,9 @@ impl App {
                     (Slot::Sheet, None) if far > WINDOW_DRAG && self.panel() == Some(&What::Mission) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Sheet, place).map(|(s, r)| (s.act.clone(), r)) else { return };
+                        if self.is_desktop(win) {
+                            return;
+                        }
                         self.feel(n, Slot::Sheet, place, None);
                         util::pressed(VK_ESCAPE);
                         self.grab = Grab::Window;
@@ -1056,6 +1059,19 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
+        if !menu && self.panel() == Some(&What::Mission) && !keys::SWITCHING.load(Relaxed) {
+            match k {
+                VK_LEFT | VK_UP => return self.choose(-1),
+                VK_RIGHT | VK_DOWN => return self.choose(1),
+                VK_TAB => return self.choose(if shift { -1 } else { 1 }),
+                VK_RETURN => {
+                    let to = self.st.switch.get(self.st.selected).copied();
+                    self.close(to.is_none());
+                    return to.into_iter().for_each(|h| self.switch_to(h));
+                }
+                _ => {}
+            }
+        }
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
@@ -1302,7 +1318,16 @@ impl App {
         };
         match k {
             Key::Language => self.later(Tick::Typing, 120),
+            // It only gets here for Raycast when that does not run.
+            Key::Win if self.st.cfg.general.win_opens == smooth_core::config::Opens::Raycast && self.st.raycast().is_some() => {
+                self.act(Act::Start(smooth_core::config::Opens::Raycast), self.keyboard())
+            }
             Key::Win => toggle(self, What::Start, true),
+            Key::Back => {
+                if let Some((_, h)) = self.away {
+                    self.leave_desktop(h);
+                }
+            }
             Key::Search => toggle(self, What::Start, false),
             // What is open now is part of the picture.
             Key::Snip => self.snip(Duration::ZERO),
@@ -1348,6 +1373,9 @@ impl App {
                     } else {
                         self.st.wins.iter().map(|w| w.hwnd).collect()
                     };
+                    if self.mission() {
+                        self.with_desktop();
+                    }
                     self.st.switch = self.switch_all.clone();
                     self.st.selected = 0;
                     self.st.drafts.remove(&Field::Filter);
@@ -1367,7 +1395,8 @@ impl App {
                     let now = self.pointer();
                     if self.mission_from.is_some_and(|f| (now.0 - f.0).abs().max((now.1 - f.1).abs()) > STAY) {
                         keys::SWITCHING.store(false, Relaxed);
-                        return;
+                        // From now on Esc and the arrows are for this, and not for the program behind it.
+                        return self.hold_mission();
                     }
                 }
                 let to = self.st.switch.get(self.st.selected).copied();
@@ -1423,11 +1452,45 @@ impl App {
     /// Go to a window that was chosen in the switcher. On a Mac the whole app comes forward.
     pub fn switch_to(&mut self, h: isize) {
         self.st.picked = Some(h);
+        if self.is_desktop(h) {
+            return self.go_desktop();
+        }
+        if self.away.is_some() && wins::on_desktop() {
+            // The others have only made way, so they come back with it.
+            return self.leave_desktop(h);
+        }
         if self.mac() {
             wins::activate_all(h, &self.siblings(h));
         } else {
             wins::activate(h);
         }
+    }
+    fn is_desktop(&self, h: isize) -> bool {
+        self.st.desktop.is_some_and(|d| d.0 == h)
+    }
+    /// The desktop is the last one to choose, or the first while it is what one is looking at.
+    fn with_desktop(&mut self) {
+        self.st.desktop = wins::desktop();
+        let Some((desk, _)) = self.st.desktop else { return };
+        if !wins::on_desktop() {
+            return self.switch_all.push(desk);
+        }
+        // Behind the desktop nobody knows any more which one was in front.
+        if let Some(i) = self.away.and_then(|a| self.switch_all.iter().position(|h| *h == a.1)) {
+            move_item(&mut self.switch_all, i, 0);
+        }
+        self.switch_all.insert(0, desk);
+    }
+    fn hold_mission(&mut self) {
+        let Some(h) = self.shown.panel.as_ref().and_then(|p| self.screen(p.monitor)).map(|s| s.input) else { return };
+        let front = wins::foreground();
+        if self.run.hands_off || front == h {
+            return;
+        }
+        if !self.screens.iter().any(|s| s.input == front) {
+            self.before = front;
+        }
+        win::focus(h);
     }
     /// The keys a Mac has in its switcher; everything else does nothing there.
     fn mac_key(&mut self, k: VIRTUAL_KEY) {

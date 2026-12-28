@@ -508,6 +508,8 @@ pub struct State {
     pub over: Option<isize>,
     /// The order they are spread out in.
     pub spread: Vec<isize>,
+    /// The window of the desktop, which has a place of its own among them, and where it lies.
+    pub desktop: Option<(isize, smooth_core::Rect)>,
     /// The window that was chosen last; it lies above the others on the way back.
     pub picked: Option<isize>,
     /// The program in the background that is being moved.
@@ -604,6 +606,7 @@ impl State {
             over: None,
             spread: vec![],
             picked: None,
+            desktop: None,
             tray_held: None,
             tray_drop: None,
             claude_ready: false,

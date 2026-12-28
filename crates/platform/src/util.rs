@@ -356,6 +356,62 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Whether a program runs, by the name of its file. Once found it is only its handle that is looked at, which takes no time.
+pub struct Runs {
+    exe: &'static str,
+    found: HANDLE,
+}
+impl Runs {
+    /// A program this young does not listen to anybody yet.
+    const YOUNG: u64 = 3 * 10_000_000;
+
+    pub const fn new(exe: &'static str) -> Runs {
+        Runs { exe, found: HANDLE(std::ptr::null_mut()) }
+    }
+    pub fn now(&mut self) -> bool {
+        unsafe {
+            if !self.found.is_invalid() {
+                if WaitForSingleObject(self.found, 0) == WAIT_TIMEOUT {
+                    return true;
+                }
+                let _ = CloseHandle(std::mem::take(&mut self.found));
+            }
+            let Some(pid) = process_of(self.exe) else { return false };
+            // Found, but it is none of our business when it began.
+            let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return true };
+            let (mut began, mut a, mut b, mut c) = Default::default();
+            let ticks = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64;
+            let known = GetProcessTimes(p, &mut began, &mut a, &mut b, &mut c).is_ok();
+            if known && ticks(windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime()).saturating_sub(ticks(began)) < Self::YOUNG {
+                let _ = CloseHandle(p);
+                return false;
+            }
+            self.found = p;
+            true
+        }
+    }
+}
+impl Drop for Runs {
+    fn drop(&mut self) {
+        if !self.found.is_invalid() {
+            let _ = unsafe { CloseHandle(self.found) };
+        }
+    }
+}
+fn process_of(exe: &str) -> Option<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    unsafe {
+        let s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let (mut more, mut found) = (Process32FirstW(s, &mut e).is_ok(), None);
+        while more && found.is_none() {
+            found = text(&e.szExeFile).eq_ignore_ascii_case(exe).then_some(e.th32ProcessID);
+            more = Process32NextW(s, &mut e).is_ok();
+        }
+        let _ = CloseHandle(s);
+        found
+    }
+}
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -458,6 +514,12 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn knows_what_runs() {
+        assert!(!super::Runs::new("no such program.exe").now());
+        let mut e = super::Runs::new("svchost.exe");
+        assert!(e.now() && e.now(), "found, and then only looked at");
+    }
     #[test]
     fn knows_the_language_of_windows() {
         let name = super::ui_language();

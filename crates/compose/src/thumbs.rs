@@ -58,6 +58,8 @@ pub struct Thumbs {
     gone: Vec<(Pic, Instant)>,
     /// The last list applied on the current tree, including windows DWM refused to register.
     wanted: Vec<(isize, Rect)>,
+    /// A window of which only a part is shown, and that part.
+    part: Option<(isize, Rect)>,
 }
 
 /// How a picture that was not there before comes in.
@@ -196,7 +198,11 @@ fn settled(tree_valid: bool, wanted: &[(isize, Rect)], list: &[(isize, Rect)]) -
 
 impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
-        Thumbs { win: HWND(win as _), tree: None, shown: vec![], gone: vec![], wanted: vec![] }
+        Thumbs { win: HWND(win as _), tree: None, shown: vec![], gone: vec![], wanted: vec![], part: None }
+    }
+    /// Of this window only show a part, in its own pixels. The desktop is one window behind all screens.
+    pub fn part(&mut self, win: isize, part: Rect) {
+        self.part = Some((win, part));
     }
     /// Whether the composition device, if created, is still valid.
     pub fn healthy(&self) -> bool {
@@ -362,16 +368,18 @@ impl Thumbs {
                 let _ = DwmUnregisterThumbnail(plain);
                 return None;
             }
-            let (w, h) = (size.cx as f32, size.cy as f32);
+            let part = self.part.filter(|p| p.0 == src).map(|p| p.1);
+            let (w, h) = part.map_or((size.cx as f32, size.cy as f32), |p| (p.w, p.h));
             let (q, k) = fit(at, (w, h));
-            let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
+            let whole = RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+            let seen = part.map_or(whole, |p| RECT { left: p.x as i32, top: p.y as i32, right: p.right() as i32, bottom: p.bottom() as i32 });
             if rounded {
                 if let (Some(f), Some(t)) = (shared(), self.tree()) {
                     const ENABLE_3D: u32 = 0x400_0000;
                     let p = DWM_THUMBNAIL_PROPERTIES {
                         dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
                         rcDestination: whole,
-                        rcSource: whole,
+                        rcSource: seen,
                         opacity: 255,
                         fVisible: true.into(),
                         ..Default::default()
@@ -391,6 +399,10 @@ impl Thumbs {
                         let _ = DwmUnregisterThumbnail(id);
                     }
                 }
+            }
+            if part.is_some() {
+                let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTSOURCE, rcSource: seen, ..Default::default() };
+                let _ = DwmUpdateThumbnailProperties(plain, &p);
             }
             let p = Pic { source: src, at, fills: q, size: (w, h), id: plain, page: None };
             p.put();
