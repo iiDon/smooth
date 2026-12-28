@@ -44,6 +44,8 @@ pub enum Tick {
     Windows,
     /// Is anything covering a screen?
     Look,
+    /// The keyboard may be another one.
+    Typing,
     Cover,
     Tip,
     /// The pointer left a preview.
@@ -627,12 +629,14 @@ impl App {
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
+                self.typing_in();
                 // Explorer does not always say so when a strip is gone.
                 for s in &mut self.screens {
                     s.check_strip(&self.st);
                 }
                 self.after(Tick::Look, 2000);
             }
+            Tick::Typing => self.typing_in(),
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
@@ -860,6 +864,10 @@ impl App {
     fn shell(&mut self, code: u32, h: isize) {
         const ACTIVATED: [u32; 2] = [4, 0x8004];
         const FLASH: u32 = 0x8006;
+        const LANGUAGE: u32 = 8;
+        if code == LANGUAGE {
+            return self.later(Tick::Typing, 20);
+        }
         if code == FLASH && self.pass_to(h) {
             return;
         }
@@ -938,6 +946,12 @@ impl App {
         }
     }
     /// Another window came to the front.
+    /// Which keyboard is in use, for the bar.
+    fn typing_in(&mut self) {
+        let Some(t) = util::typing().filter(|t| self.st.cfg.bar.typing && *t != self.st.typing) else { return };
+        self.st.typing = t;
+        self.dirty |= topic::TYPING;
+    }
     fn activated(&mut self) {
         let h = wins::root_owner(wins::foreground());
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
@@ -1022,6 +1036,7 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
+                self.later(Tick::Typing, 60);
                 if self.game {
                     self.after(Tick::Windows, 40);
                 }
@@ -1738,6 +1753,8 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::System(_) => Island::System,
+            // The round button is what tells of it. The pill stands for it where that button is not.
+            What::Update if self.st.cfg.bar.floating_panels => Island::System,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,

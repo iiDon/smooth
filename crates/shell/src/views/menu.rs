@@ -144,7 +144,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Hub => {
             let home = std::env::var("USERPROFILE").unwrap_or_default();
-            vec![
+            let mut v = vec![];
+            if let Some(r) = st.update.newer() {
+                v = vec![i(g::DOWNLOAD, &tr("Update to {}").replace("{}", &r.version.to_string()), Act::Open(What::Update)), None];
+            }
+            v.extend([
                 i(g::SETTINGS, tr("Windows settings"), Act::Open(What::System(Sys::Display))),
                 i(g::BRUSH, "Smooth settings", Act::Open(What::Settings(Page::General))),
                 i(g::VOLUME[3], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))),
@@ -160,7 +164,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
                 i(g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
-            ]
+            ]);
+            v
         }
         Menu::Quit => {
             let first = Item { glyph: QUESTION, label: "Quit Smooth?".into(), act: Act::None, bad: false };

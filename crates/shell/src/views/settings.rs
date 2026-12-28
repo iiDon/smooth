@@ -332,6 +332,7 @@ fn rows(l: &mut List, p: Page) {
             for i in cfg.bar.order.iter().copied().chain(hidden) {
                 island_row(l, i);
             }
+            l.toggle("Language of the keyboard", "Next to the network and the volume, when there is more than one. A click changes to the next", cfg.bar.typing, |c| c.bar.typing ^= true);
             l.toggle("Arrow for apps in the background", "Next to the network and the volume, as in Windows", cfg.bar.tray_arrow, |c| c.bar.tray_arrow ^= true);
             let monitor = l.ui.ctx.monitor;
             if let Some((_, name)) = st.monitors.iter().find(|m| m.0 == monitor) {

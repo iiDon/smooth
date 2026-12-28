@@ -47,6 +47,7 @@ pub mod topic {
     pub const PLAYERS: u32 = 1 << 24;
     /// Something has only moved, so nothing has to be painted.
     pub const PLACE: u32 = 1 << 25;
+    pub const TYPING: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -82,9 +83,10 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
+        What::Island(I::Status) => TYPING | CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
         What::Island(I::Tray) => TRAY | ICONS,
-        What::Island(I::ShowDesktop | I::System) => 0,
+        What::Island(I::ShowDesktop) => 0,
+        What::Island(I::System) => UPDATE,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -155,6 +157,7 @@ pub fn key(st: &State, w: &What) -> Key {
             },
             String::new(),
         ),
+        What::Island(I::System) => (format!("system{}{}", st.update.asks(), st.update.newer().is_some()), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),

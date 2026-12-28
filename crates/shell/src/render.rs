@@ -104,6 +104,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Island::ALL.iter().for_each(|i| st.cfg.bar.resize(*i, i.lengths()[0]));
             return Some(vec![]);
         }
+        "bar-update" | "bar-updating" | "bar-later" => {
+            st.update = new_version(true);
+            match name {
+                "bar-updating" => st.update.stage = Stage::Fetching(0.46),
+                "bar-later" => st.update.later = st.update.newer().map(|r| r.version),
+                _ => {}
+            }
+            return Some(vec![]);
+        }
+        "bar-typing" | "bar-typing-ar" => {
+            let (now, name) = if name.ends_with("ar") { ("ar-SA", "العربية") } else { ("en-US", "English") };
+            st.typing = os::util::Typing { now: now.into(), name: name.into(), all: vec!["en-US".into(), "ar-SA".into()] };
+            return Some(vec![]);
+        }
         "bar-short" => {
             [Island::Memory, Island::Cpu, Island::Disk].iter().for_each(|i| st.cfg.bar.resize(*i, smooth_core::config::Length::Short));
             st.cfg.bar.order = vec![Island::Disk, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::System];
@@ -504,7 +518,7 @@ fn new_version(newer: bool) -> Update {
     ];
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
     let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
-    Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
+    Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)), later: None }
 }
 
 fn agent(title: &str, phase: Phase) -> Agent {

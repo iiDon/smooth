@@ -72,7 +72,8 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
+        // While its own button is about a new version, its menu is where the menus are.
+        s.alt = Act::Open(What::Menu(if i == Island::System && st.update.asks() { Menu::Hub } else { Menu::Bar }));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
@@ -183,7 +184,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Prayer => Some(("Prayer times".into(), Act::Toggle(What::Widget(i)))),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::System => Some((super::settings::island_name(i).into(), Act::Open(What::Menu(Menu::Hub)))),
+        Island::System => Some(match st.update.newer() {
+            Some(r) if st.update.asks() => (tr("Update to {}").replace("{}", &r.version.to_string()), Act::Toggle(What::Update)),
+            _ => (super::settings::island_name(i).into(), Act::Open(What::Menu(Menu::Hub))),
+        }),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -464,7 +468,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::Prayer => return prayer_island(f, st, length),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
-        Island::System => return f.add(H, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.2, 2.2, 1.0, c.text, c.text)),
+        Island::System => return f.add(H, |ui, r| hub(ui, r)),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -516,6 +520,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             if gap.is_some_and(|at| at >= icons.len()) {
                 landing(f);
+            }
+            if st.cfg.bar.typing && st.typing.all.len() > 1 {
+                let signs: Vec<String> = st.typing.all.iter().map(|l| smooth_core::i18n::typed_sign(l)).collect();
+                let wide = signs.iter().map(|s| f.sh.measure(s, 13.0, 600, None).0).fold(0.0, f32::max).ceil() + 2.0;
+                chunk(f, "Language of the keyboard", st.typing.name.clone(), Act::TypeNext, &mut |f| {
+                    // As wide as the widest of them, so that nothing beside it moves.
+                    f.add(wide, |ui, r| match smooth_core::i18n::typed_sign(&st.typing.now).as_str() {
+                        // Its tail hangs below the line the others stand on.
+                        "ع" => ui.center("\u{200f}ع", r.offset(0.0, -2.0), 15.0, 600, c.text),
+                        sign => ui.center(sign, r, 13.0, 600, c.text),
+                    })
+                });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
@@ -862,6 +878,35 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     }
     let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
+}
+
+/// The round button. It turns into an arrow when there is a new version, and fills up while that one is on its way.
+/// After "Not now" only a dot is left of it.
+fn hub(ui: &mut Ui, r: Rect) {
+    let (st, c, x, y) = (ui.st, ui.c, r.cx(), r.cy());
+    let u = &st.update;
+    if !u.asks() {
+        ui.p.ring(x, y, 8.2, 2.2, 1.0, c.text, c.text);
+        if u.newer().is_some() {
+            ui.p.circle(x + 9.0, y - 9.0, 3.6, c.accent);
+        }
+        return;
+    }
+    let done = match u.stage {
+        Stage::Fetching(v) => Some(v),
+        Stage::Ready => Some(1.0),
+        _ => None,
+    };
+    match done {
+        Some(v) => {
+            ui.p.ring(x, y, 14.0, 2.6, v, c.accent, c.track);
+            ui.p.icon(g::DOWNLOAD, r, 12.0, c.accent);
+        }
+        None => {
+            ui.p.circle(x, y, 15.0, c.accent);
+            ui.p.icon(g::DOWNLOAD, r, 14.0, c.on_accent);
+        }
+    }
 }
 
 /// The pill as an icon alone. What it has to say is in the bubble when it is pointed at.

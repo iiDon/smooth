@@ -1301,6 +1301,7 @@ impl App {
             }
         };
         match k {
+            Key::Language => self.later(Tick::Typing, 120),
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             // What is open now is part of the picture.

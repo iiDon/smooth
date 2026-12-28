@@ -163,9 +163,55 @@ fn language_name(id: u16) -> String {
 }
 /// The languages of the keyboards the user can switch between.
 pub fn typed_languages() -> Vec<String> {
-    let mut all = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 32];
-    let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
-    all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
+    keyboards().into_iter().map(|k| language_name(language_of(k))).collect()
+}
+/// The keyboard of whoever is typed to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Typing {
+    /// Such as `ar-SA`, and what those who speak it call it.
+    pub now: String,
+    pub name: String,
+    /// All there are to choose from, each language once.
+    pub all: Vec<String>,
+}
+fn keyboards() -> Vec<HKL> {
+    let mut all = [HKL::default(); 32];
+    let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) };
+    all[..n.clamp(0, 32) as usize].to_vec()
+}
+fn language_of(k: HKL) -> u16 {
+    k.0 as usize as u16
+}
+/// The window with the keyboard, and the layout of its program. `None` while there is none, as on the lock screen.
+fn typed_to() -> Option<(HWND, HKL)> {
+    unsafe {
+        let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let _ = GetGUIThreadInfo(0, &mut g);
+        let h = [g.hwndFocus, g.hwndActive, GetForegroundWindow()].into_iter().find(|h| !h.is_invalid())?;
+        let k = GetKeyboardLayout(GetWindowThreadProcessId(h, None));
+        (!k.is_invalid()).then_some((h, k))
+    }
+}
+pub fn typing() -> Option<Typing> {
+    let now = language_name(language_of(typed_to()?.1));
+    let mut name = [0u16; 85];
+    unsafe { windows::Win32::Globalization::GetLocaleInfoEx(&HSTRING::from(&now), windows::Win32::Globalization::LOCALE_SNATIVELANGUAGENAME, Some(&mut name)) };
+    let mut all = vec![];
+    for l in keyboards().into_iter().map(|k| language_name(language_of(k))) {
+        if !all.contains(&l) {
+            all.push(l);
+        }
+    }
+    Some(Typing { now, name: text(&name), all })
+}
+/// Ask the program that is typed to for the next keyboard, as Windows itself does.
+pub fn type_next() {
+    let Some((h, now)) = typed_to() else { return };
+    let all = keyboards();
+    let at = all.iter().position(|k| *k == now).map_or(0, |i| i + 1);
+    if let Some(next) = all.get(at % all.len().max(1)) {
+        let _ = unsafe { PostMessageW(Some(h), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(next.0 as isize)) };
+    }
 }
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";

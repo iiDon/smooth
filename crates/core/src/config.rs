@@ -269,6 +269,8 @@ pub struct Bar {
     pub start_mark: bool,
     /// An arrow that opens the programs in the background, as the taskbar of Windows has.
     pub tray_arrow: bool,
+    /// The language of the keyboard, next to the network and the volume. Only with more than one to choose from.
+    pub typing: bool,
     /// How many of the programs in the background stand beside the arrow on a screen, by its name: the first ones of
     /// `tray_order`. The rest are behind it.
     pub tray_places: BTreeMap<String, usize>,
@@ -556,6 +558,7 @@ impl Default for Bar {
             tray_pins: vec![],
             start_mark: true,
             tray_arrow: true,
+            typing: true,
             tray_places: BTreeMap::new(),
             app_places: BTreeMap::new(),
             apps_align: Align::Middle,

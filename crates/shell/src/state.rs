@@ -276,6 +276,10 @@ pub enum Act {
     /// Ask for a new version now.
     LookForUpdate,
     Update,
+    /// Not now.
+    UpdateLater,
+    /// The next keyboard, for whoever is typed to.
+    TypeNext,
     ColorPicker,
     /// Choose a part of the screen and copy it.
     Snip,
@@ -340,6 +344,8 @@ pub struct Update {
     pub stage: Stage,
     /// When GitHub answered last, in local time.
     pub looked: Option<i64>,
+    /// "Not now" was said to this one. It is still shown, but no longer the first thing a click brings.
+    pub later: Option<Version>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Stage {
@@ -358,6 +364,10 @@ impl Update {
     }
     pub fn busy(&self) -> bool {
         matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
+    }
+    /// Whether the round button is about the new version, and no longer about the menu.
+    pub fn asks(&self) -> bool {
+        self.busy() || self.newer().is_some_and(|r| self.later != Some(r.version))
     }
 }
 
@@ -431,6 +441,7 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    pub typing: os::util::Typing,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -543,6 +554,7 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            typing: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
@@ -810,6 +822,24 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn a_new_version_asks_until_it_is_put_off() {
+        let own = Version::own();
+        let of = |v| Release { version: v, notes: vec![], url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
+        let (next, after) = (Version(own.0, own.1 + 1, 0), Version(own.0, own.1 + 2, 0));
+        let mut u = Update::default();
+        assert!(!u.asks());
+        u.release = Some(of(own));
+        assert!(!u.asks(), "the one that is running is no news");
+        u.release = Some(of(next));
+        assert!(u.asks());
+        u.later = Some(next);
+        assert!(!u.asks() && u.newer().is_some());
+        u.stage = Stage::Fetching(0.5);
+        assert!(u.asks(), "how far it is can be seen in any case");
+        (u.stage, u.release) = (Stage::Rest, Some(of(after)));
+        assert!(u.asks(), "another one asks again");
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {

@@ -283,6 +283,13 @@ static TYPED: AtomicU64 = AtomicU64::new(0);
 pub fn set_typed(names: &[String]) {
     TYPED.store(names.iter().filter_map(|n| place(n)).fold(0, |all, i| all | 1 << i), Ordering::Relaxed);
 }
+/// The language of a keyboard in as few letters as can be: `EN` for `en-US`, and for Arabic the letter Windows shows as well.
+pub fn typed_sign(name: &str) -> String {
+    match name.split('-').next().unwrap_or("") {
+        "ar" => "ع".into(),
+        l => l.to_uppercase(),
+    }
+}
 /// What the user chose, or the language of the system for `auto` and for what is no longer known.
 pub fn resolve(setting: &str, system: &str) -> &'static str {
     find(setting).or_else(|| find(system)).unwrap_or(&LOCALES[SOURCE]).code
@@ -369,6 +376,10 @@ mod tests {
         LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    #[test]
+    fn a_keyboard_in_a_letter_or_two() {
+        assert_eq!(["en-US", "ar-SA", "pl-PL", "fil-PH", ""].map(typed_sign), ["EN", "ع", "PL", "FIL", ""]);
+    }
     #[test]
     fn plurals_and_dates() {
         let _g = alone();

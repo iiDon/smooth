@@ -11,6 +11,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
+    /// Keys were let go that may have changed the language of the keyboard.
+    Language,
     /// The Windows key on its own.
     Win,
     /// Win+1…9, counted from 0; with Shift: a new window.
@@ -63,6 +65,18 @@ static SNIP: AtomicU64 = AtomicU64::new(0);
 pub fn since_snip() -> Option<u64> {
     let t = SNIP.load(Relaxed);
     (t != 0).then(|| unsafe { GetTickCount64() }.saturating_sub(t) / 1000)
+}
+
+/// Whether letting go of this key can have brought another keyboard: Win+Space, Alt+Shift and Ctrl+Shift do. Windows does
+/// not tell anybody but the program that is typed to.
+fn language(v: VIRTUAL_KEY, win: bool, alt: bool, shift: bool, ctrl: bool) -> bool {
+    match v {
+        VK_LWIN | VK_RWIN => true,
+        VK_SPACE => win,
+        VK_SHIFT | VK_LSHIFT | VK_RSHIFT => alt || ctrl,
+        VK_MENU | VK_LMENU | VK_RMENU | VK_CONTROL | VK_LCONTROL | VK_RCONTROL => shift,
+        _ => false,
+    }
 }
 
 /// What to do with one key event. No system calls, so it can be tested.
@@ -394,6 +408,11 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                             p(Key::SwitchDone);
                         }
                     }
+                    if !down && language(v, held(VK_LWIN) || held(VK_RWIN), held(VK_MENU), held(VK_SHIFT), held(VK_CONTROL)) {
+                        if let Some(p) = post.as_ref() {
+                            p(Key::Language);
+                        }
+                    }
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
@@ -468,6 +487,12 @@ mod tests {
     const ALT: u16 = VK_LMENU.0;
     const TAB: u16 = VK_TAB.0;
 
+    #[test]
+    fn keys_that_change_the_keyboard() {
+        assert!(language(VK_SPACE, true, false, false, false) && language(VK_LWIN, false, false, false, false));
+        assert!(language(VK_LSHIFT, false, true, false, false) && language(VK_LMENU, false, false, true, false) && language(VK_LCONTROL, false, false, true, false));
+        assert!(!language(VK_SPACE, false, false, false, false) && !language(VK_LSHIFT, false, false, false, false), "ordinary writing is none of it");
+    }
     #[test]
     fn a_screenshot_is_ours_only_if_wanted() {
         let press = [(LWIN, true), (VK_LSHIFT.0, true), (0x53, true), (0x53, true), (0x53, false), (VK_LSHIFT.0, false), (LWIN, false)];

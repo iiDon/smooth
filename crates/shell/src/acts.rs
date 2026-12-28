@@ -420,6 +420,15 @@ impl App {
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
+            Act::UpdateLater => {
+                self.st.update.later = self.st.update.newer().map(|r| r.version);
+                self.dirty |= topic::UPDATE;
+                self.close(true);
+            }
+            Act::TypeNext => {
+                util::type_next();
+                self.after(Tick::Typing, 60);
+            }
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
                     self.st.update.stage = Stage::Fetching(0.0);
