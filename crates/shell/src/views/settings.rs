@@ -443,7 +443,7 @@ fn rows(l: &mut List, p: Page) {
                     "Alt+Tab shows",
                     match cfg.general.switcher {
                         Switcher::Mac => "One icon per app. Q quits it, H hides it",
-                        Switcher::Mission => "All windows on their screens. Drag one to another screen",
+                        Switcher::Mission => "All windows on their screens. A tap keeps them open. Drag one to another screen",
                         Switcher::Windows => "A live picture of every window",
                     },
                     picks!(cfg.general.switcher, general.switcher; "Windows" => Switcher::Windows, "Apps" => Switcher::Mac, "Mission Control" => Switcher::Mission),

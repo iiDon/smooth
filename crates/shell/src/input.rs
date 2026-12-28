@@ -1373,14 +1373,20 @@ impl App {
                     } else {
                         self.st.wins.iter().map(|w| w.hwnd).collect()
                     };
+                    // A window that always stays on top lies in front of the one in use, which is still the one to leave.
+                    let front = wins::foreground();
+                    let same = |h: &isize| *h == front || self.mac() && self.st.owner.get(&front).is_some_and(|o| self.st.owner.get(h) == Some(o));
+                    if let Some(i) = self.switch_all.iter().position(same) {
+                        move_item(&mut self.switch_all, i, 0);
+                    }
                     if self.mission() {
                         self.with_desktop();
                     }
                     self.st.switch = self.switch_all.clone();
                     self.st.selected = 0;
                     self.st.drafts.remove(&Field::Filter);
-                    // A quick press switches at once, without showing anything.
-                    self.after(Tick::Switcher, 90);
+                    // A quick press switches at once, without showing anything. Spread out they show in any case.
+                    self.after(Tick::Switcher, if self.tap_shows() { 0 } else { 90 });
                 }
                 if self.panel() == Some(&What::Mission) {
                     // The keys are in use again.
@@ -1390,12 +1396,22 @@ impl App {
             }
             Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
+            Key::SwitchTap => {
+                if self.tap_shows() {
+                    if self.panel() != Some(&What::Mission) {
+                        self.cancel(Tick::Switcher);
+                        self.open_switcher();
+                    }
+                    if self.panel() == Some(&What::Mission) {
+                        return self.hold_mission();
+                    }
+                }
+                self.key(Key::SwitchDone);
+            }
             Key::SwitchDone => {
                 if self.panel() == Some(&What::Mission) {
                     let now = self.pointer();
                     if self.mission_from.is_some_and(|f| (now.0 - f.0).abs().max((now.1 - f.1).abs()) > STAY) {
-                        keys::SWITCHING.store(false, Relaxed);
-                        // From now on Esc and the arrows are for this, and not for the program behind it.
                         return self.hold_mission();
                     }
                 }
@@ -1481,7 +1497,14 @@ impl App {
         }
         self.switch_all.insert(0, desk);
     }
+    /// Does a tap of Alt+Tab leave the windows spread out, to choose from without holding anything? In a game it goes
+    /// straight to the other window, as nothing should be drawn over that.
+    fn tap_shows(&self) -> bool {
+        self.mission() && !self.game
+    }
+    /// The windows stay spread out without Alt. From now on Esc and the arrows are for them, and not for the program behind.
     fn hold_mission(&mut self) {
+        keys::SWITCHING.store(false, Relaxed);
         let Some(h) = self.shown.panel.as_ref().and_then(|p| self.screen(p.monitor)).map(|s| s.input) else { return };
         let front = wins::foreground();
         if self.run.hands_off || front == h {

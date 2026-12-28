@@ -34,6 +34,8 @@ pub enum Key {
     Switch(bool),
     /// Alt released: go to the chosen window.
     SwitchDone,
+    /// Alt released right after a single Tab, see `TAP`.
+    SwitchTap,
     /// A key pressed while the switcher is open.
     SwitchKey(u16),
     VolumeUp,
@@ -63,6 +65,8 @@ pub fn snipped() {
 }
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
+/// Alt let go this soon after Tab (in ms) was a tap and not a choice.
+const TAP: u32 = 400;
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
 static SNIP: AtomicU64 = AtomicU64::new(0);
@@ -104,6 +108,8 @@ struct Machine {
     alt: bool,
     shift: bool,
     alt_kept: bool,
+    /// The first Tab since Alt went down: when, and whether it is the only one.
+    tap: Option<(u32, bool)>,
     /// Windows does not know that Win is down, see `On::deaf`.
     hidden: bool,
     down: [bool; 256],
@@ -123,6 +129,7 @@ impl Default for Machine {
             alt: false,
             shift: false,
             alt_kept: false,
+            tap: None,
             hidden: false,
             down: [false; 256],
             eaten: [false; 256],
@@ -250,8 +257,9 @@ impl Machine {
             }
             VK_LMENU | VK_RMENU | VK_MENU => {
                 if !down {
+                    let tap = self.tap.take().is_some_and(|(at, only)| only && now.wrapping_sub(at) < TAP);
                     if on.switching {
-                        out.key = Some(Key::SwitchDone);
+                        out.key = Some(if tap { Key::SwitchTap } else { Key::SwitchDone });
                     }
                     out.mask = std::mem::take(&mut self.alt_kept);
                 }
@@ -285,6 +293,9 @@ impl Machine {
         }
         if v == VK_TAB && self.alt && !self.win && on.alt_tab {
             self.alt_kept = true;
+            if down {
+                self.tap = Some(self.tap.map_or((now, true), |t| (t.0, false)));
+            }
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
         }
         // Ctrl+Esc is the standard Windows fallback for Start; Ctrl+Shift+Esc stays Task Manager.
@@ -293,6 +304,9 @@ impl Machine {
         }
         if on.switching && self.alt {
             self.alt_kept = true;
+            if down {
+                self.tap = None;
+            }
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
         }
         if on.shots && v == VK_SNAPSHOT && !self.win && !self.alt {
@@ -684,6 +698,21 @@ mod tests {
         let v = run(&mut m, &on, &[(TAB, false), (0x31, true), (ALT, false)]);
         assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::SwitchKey(0x31)) });
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
+    }
+    #[test]
+    fn a_tap_of_alt_tab_is_not_the_same_as_holding_it() {
+        let on = On { switching: true, ..ALL };
+        // The last one is always Alt being let go.
+        let end = |m: &mut Machine, keys: &[(u16, bool, u32)]| keys.iter().map(|k| m.step(k.0, k.1, &on, k.2, false)).last().unwrap().key;
+        let mut m = Machine::default();
+        for start in [0, 5000, u32::MAX - 50] {
+            let at = |t: u32| start.wrapping_add(t);
+            assert_eq!(end(&mut m, &[(ALT, true, at(0)), (TAB, true, at(40)), (TAB, false, at(90)), (ALT, false, at(130))]), Some(Key::SwitchTap));
+        }
+        assert_eq!(end(&mut m, &[(ALT, true, 0), (TAB, true, 900), (ALT, false, 1000)]), Some(Key::SwitchTap), "Alt may have been down for long before");
+        assert_eq!(end(&mut m, &[(ALT, true, 0), (TAB, true, 40), (TAB, false, 90), (ALT, false, 40 + TAP)]), Some(Key::SwitchDone), "held");
+        assert_eq!(end(&mut m, &[(ALT, true, 0), (TAB, true, 40), (TAB, false, 90), (TAB, true, 140), (ALT, false, 200)]), Some(Key::SwitchDone), "chosen on purpose");
+        assert_eq!(end(&mut m, &[(ALT, true, 0), (TAB, true, 40), (VK_RIGHT.0, true, 100), (ALT, false, 200)]), Some(Key::SwitchDone));
     }
     #[test]
     fn releases_follow_their_presses() {
